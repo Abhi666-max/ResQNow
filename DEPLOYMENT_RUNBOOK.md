@@ -129,7 +129,7 @@ ORDER BY c.relname;
 ```
 
 ```sql
--- [READ-ONLY] 2. Verify all 13 functions/triggers exist with SECURITY DEFINER and fixed search_path
+-- [READ-ONLY] 2. Verify all 13 functions/triggers exist with expected security context and fixed search_path
 SELECT p.proname AS function_name,
        p.prosecdef AS is_security_definer,
        p.proconfig AS function_config
@@ -145,7 +145,9 @@ WHERE n.nspname = 'public'
     'seed_simulated_fleet', 'init_simulated_trip', 'step_simulated_trip'
   )
 ORDER BY p.proname;
--- Expected: 13 rows, all with is_security_definer = true and search_path configured.
+-- Expected: 13 rows, all with search_path configured.
+--   - prevent_profile_role_change: is_security_definer = false (intentionally SECURITY INVOKER so current_user reflects the invoking database role).
+--   - All other 12 functions: is_security_definer = true.
 ```
 
 ```sql
