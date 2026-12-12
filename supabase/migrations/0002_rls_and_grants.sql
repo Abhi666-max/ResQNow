@@ -2,6 +2,9 @@
 -- ResQNow Phase 1: RLS Policies, Column-Level Grants, Realtime Publication
 
 -- Enable & Force RLS on all application tables
+-- Assumption to verify post-deployment: migrations run as `postgres` (with
+-- BYPASSRLS on Supabase), so postgres-owned SECURITY DEFINER helpers
+-- (get_my_role, is_my_active_ambulance) bypass RLS cleanly without recursion.
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.profiles FORCE ROW LEVEL SECURITY;
 
@@ -48,6 +51,28 @@ $$;
 REVOKE ALL ON FUNCTION public.get_my_role() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.get_my_role() TO authenticated;
 
+-- Helper: is_my_active_ambulance(p_ambulance_id)
+-- Breaks mutual RLS recursion between ambulances and emergency_requests while
+-- scoping strictly to auth.uid()'s own active emergency request.
+CREATE OR REPLACE FUNCTION public.is_my_active_ambulance(p_ambulance_id UUID)
+RETURNS BOOLEAN
+LANGUAGE sql
+SECURITY DEFINER
+STABLE
+SET search_path = public, pg_temp
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.emergency_requests er
+    WHERE er.ambulance_id = p_ambulance_id
+      AND er.patient_id = auth.uid()
+      AND er.status IN ('assigned', 'en_route', 'arrived', 'in_transit')
+  );
+$$;
+
+REVOKE ALL ON FUNCTION public.is_my_active_ambulance(UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.is_my_active_ambulance(UUID) TO authenticated;
+
 -- Profiles RLS
 CREATE POLICY "profiles_select_own_or_admin"
   ON public.profiles FOR SELECT
@@ -67,13 +92,7 @@ CREATE POLICY "ambulances_select_authorized"
   USING (
     driver_id = auth.uid()
     OR public.get_my_role() = 'admin'
-    OR EXISTS (
-      SELECT 1
-      FROM public.emergency_requests er
-      WHERE er.ambulance_id = ambulances.id
-        AND er.patient_id = auth.uid()
-        AND er.status IN ('assigned', 'en_route', 'arrived', 'in_transit')
-    )
+    OR public.is_my_active_ambulance(id)
   );
 
 -- Emergency Requests RLS
