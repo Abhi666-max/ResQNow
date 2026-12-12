@@ -1,0 +1,42 @@
+# Dependencies
+node_modules/
+
+# Expo
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+
+# Native build outputs
+/android
+/ios
+*.apk
+*.aab
+*.ipa
+
+# Keystores & credentials
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.orig.*
+
+# Environment variables & secrets (NEVER commit secrets)
+.env
+.env.local
+.env.*.local
+supabase/.temp/
+supabase/.branches/
+
+# Metro & caches
+.metro-health-check*
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+pnpm-debug.log*
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+*.tsbuildinfo

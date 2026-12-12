@@ -1,0 +1,156 @@
+import type {
+  AmbulanceStatus,
+  DriverAvailability,
+  EmergencyRequestStatus,
+  EmergencyType,
+  UserRole,
+  VehicleType,
+} from './domain';
+
+export interface Database {
+  public: {
+    Tables: {
+      profiles: {
+        Row: {
+          id: string;
+          role: UserRole;
+          full_name: string;
+          phone: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: never;
+        Update: {
+          full_name?: string;
+          phone?: string | null;
+        };
+      };
+      ambulances: {
+        Row: {
+          id: string;
+          driver_id: string | null;
+          vehicle_number: string;
+          vehicle_type: VehicleType;
+          driver_name: string;
+          driver_availability: DriverAvailability;
+          status: AmbulanceStatus;
+          lat: number;
+          lng: number;
+          heading: number;
+          is_simulated: boolean;
+          is_active: boolean;
+          last_location_at: string;
+          created_at: string;
+        };
+        Insert: never;
+        Update: never;
+      };
+      emergency_requests: {
+        Row: {
+          id: string;
+          patient_id: string;
+          ambulance_id: string | null;
+          status: EmergencyRequestStatus;
+          emergency_type: EmergencyType;
+          notes: string | null;
+          pickup_lat: number;
+          pickup_lng: number;
+          pickup_address: string | null;
+          initial_eta_seconds: number | null;
+          current_eta_seconds: number | null;
+          distance_meters: number | null;
+          is_simulated: boolean;
+          requested_at: string;
+          assigned_at: string | null;
+          en_route_at: string | null;
+          arrived_at: string | null;
+          in_transit_at: string | null;
+          completed_at: string | null;
+          cancelled_at: string | null;
+        };
+        Insert: never;
+        Update: never;
+      };
+    };
+    Functions: {
+      get_my_role: {
+        Args: Record<string, never>;
+        Returns: UserRole | null;
+      };
+      create_and_dispatch_request: {
+        Args: {
+          p_lat: number;
+          p_lng: number;
+          p_emergency_type?: EmergencyType;
+          p_notes?: string | null;
+          p_pickup_address?: string | null;
+          p_prefer_simulated?: boolean;
+        };
+        Returns: Record<string, unknown>;
+      };
+      advance_trip_status: {
+        Args: {
+          p_request_id: string;
+          p_next_status: EmergencyRequestStatus;
+        };
+        Returns: Record<string, unknown>;
+      };
+      reject_assigned_request: {
+        Args: {
+          p_request_id: string;
+          p_reason?: string | null;
+        };
+        Returns: Record<string, unknown>;
+      };
+      set_driver_availability: {
+        Args: {
+          p_is_online: boolean;
+        };
+        Returns: Record<string, unknown>;
+      };
+      update_ambulance_location: {
+        Args: {
+          p_ambulance_id: string;
+          p_lat: number;
+          p_lng: number;
+          p_heading?: number;
+        };
+        Returns: Record<string, unknown>;
+      };
+      get_nearby_ambulance_summary: {
+        Args: {
+          p_lat: number;
+          p_lng: number;
+          p_radius_meters?: number;
+        };
+        Returns: Array<{
+          approx_lat: number;
+          approx_lng: number;
+          vehicle_type: VehicleType;
+          is_simulated: boolean;
+          distance_meters: number;
+        }>;
+      };
+      seed_simulated_fleet: {
+        Args: {
+          p_center_lat: number;
+          p_center_lng: number;
+        };
+        Returns: Record<string, unknown>;
+      };
+      init_simulated_trip: {
+        Args: {
+          p_request_id: string;
+          p_route_points: Array<[number, number]>;
+        };
+        Returns: Record<string, unknown>;
+      };
+      step_simulated_trip: {
+        Args: {
+          p_request_id: string;
+        };
+        Returns: Record<string, unknown>;
+      };
+    };
+  };
+}
