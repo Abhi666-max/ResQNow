@@ -7,8 +7,11 @@ import type {
   VehicleType,
 } from './domain';
 
-export interface Database {
+export type Database = {
   public: {
+    Views: Record<string, never>;
+    Enums: Record<string, never>;
+    CompositeTypes: Record<string, never>;
     Tables: {
       profiles: {
         Row: {
@@ -19,11 +22,12 @@ export interface Database {
           created_at: string;
           updated_at: string;
         };
-        Insert: never;
+        Insert: Record<string, never>;
         Update: {
           full_name?: string;
           phone?: string | null;
         };
+        Relationships: [];
       };
       ambulances: {
         Row: {
@@ -42,8 +46,9 @@ export interface Database {
           last_location_at: string;
           created_at: string;
         };
-        Insert: never;
-        Update: never;
+        Insert: Record<string, never>;
+        Update: Record<string, never>;
+        Relationships: [];
       };
       emergency_requests: {
         Row: {
@@ -68,8 +73,9 @@ export interface Database {
           completed_at: string | null;
           cancelled_at: string | null;
         };
-        Insert: never;
-        Update: never;
+        Insert: Record<string, never>;
+        Update: Record<string, never>;
+        Relationships: [];
       };
     };
     Functions: {

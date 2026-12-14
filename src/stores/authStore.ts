@@ -25,6 +25,7 @@ interface AuthState {
   errorMessage: string | null;
   initialize: () => () => void;
   refreshRoleAndProfile: (session: Session) => Promise<void>;
+  setProfile: (profile: UserProfile) => void;
   signOut: () => Promise<void>;
   clearError: () => void;
 }
@@ -145,6 +146,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       isInitialized = false;
     };
   },
+
+  setProfile: (profile: UserProfile) => set({ profile }),
 
   signOut: async () => {
     try {

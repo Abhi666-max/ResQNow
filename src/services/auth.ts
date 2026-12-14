@@ -100,3 +100,25 @@ export async function fetchVerifiedRoleAndProfile(
     profile,
   };
 }
+
+export async function updateMyProfile(
+  userId: string,
+  fullName: string,
+  phone: string
+): Promise<UserProfile> {
+  const { data, error } = await supabase
+    .from('profiles')
+    .update({
+      full_name: fullName.trim(),
+      phone: phone.trim(),
+    })
+    .eq('id', userId)
+    .select('id, role, full_name, phone, created_at, updated_at')
+    .single();
+
+  if (error) {
+    throw new Error(`Unable to update profile: ${error.message}`);
+  }
+
+  return data;
+}
