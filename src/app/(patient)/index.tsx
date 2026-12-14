@@ -6,14 +6,29 @@ import {
   Map,
 } from '@maplibre/maplibre-react-native';
 import { useQuery } from '@tanstack/react-query';
+import { type Href, useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  AppState,
+  Linking,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { EditProfileModal } from '@/components/EditProfileModal';
+import { EmergencySOSButton } from '@/components/EmergencySOSButton';
 import { EmergencyTypeChips } from '@/components/EmergencyTypeChips';
+import { PickupLocationModal } from '@/components/PickupLocationModal';
 import { RoleHeaderBar } from '@/components/RoleHeaderBar';
 import { useLocation } from '@/hooks/useLocation';
 import { fetchNearbyAmbulanceSummary } from '@/services/ambulances';
+import {
+  fetchActivePatientRequest,
+  requestSimulatedAmbulance,
+} from '@/services/dispatch';
 import { useAuthStore } from '@/stores/authStore';
 import type { EmergencyType } from '@/types/domain';
 
@@ -24,25 +39,40 @@ export default function PatientHomeScreen() {
   const user = useAuthStore((s) => s.user);
   const signOut = useAuthStore((s) => s.signOut);
 
+  const router = useRouter();
   const cameraRef = useRef<CameraRef>(null);
   const [signingOut, setSigningOut] = useState(false);
   const [editVisible, setEditVisible] = useState(false);
+  const [pickupModalVisible, setPickupModalVisible] = useState(false);
   const [emergencyType, setEmergencyType] = useState<EmergencyType>('general');
+  const [dispatching, setDispatching] = useState(false);
+  const [dispatchError, setDispatchError] = useState<string | null>(null);
+  const [noAmbulance, setNoAmbulance] = useState(false);
 
   const {
     status: locationStatus,
     coords,
     hasFix,
+    locationLabel,
     error: locationError,
     refreshLocation,
     setManualLocation,
+    setDemoLocation,
   } = useLocation();
 
   const canQueryNearby =
-    hasFix && (locationStatus === 'granted' || locationStatus === 'manual');
+    hasFix &&
+    (locationStatus === 'granted' ||
+      locationStatus === 'manual' ||
+      locationStatus === 'demo');
 
   useEffect(() => {
-    if (locationStatus === 'granted' && hasFix) {
+    if (
+      hasFix &&
+      (locationStatus === 'granted' ||
+        locationStatus === 'demo' ||
+        locationStatus === 'manual')
+    ) {
       cameraRef.current?.flyTo({
         center: [coords.lng, coords.lat],
         zoom: 14,
@@ -101,6 +131,67 @@ export default function PatientHomeScreen() {
     [nearbyAmbulances]
   );
 
+  useEffect(() => {
+    if (!user?.id) return;
+
+    const checkActive = async () => {
+      try {
+        const active = await fetchActivePatientRequest(user.id);
+        if (active) {
+          router.replace(`/(patient)/tracking?requestId=${active.id}` as Href);
+        }
+      } catch {
+        // Non-blocking check on mount/resume
+      }
+    };
+
+    void checkActive();
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        void checkActive();
+      }
+    });
+    return () => sub.remove();
+  }, [user?.id, router]);
+
+  const handleSOS = async () => {
+    if (dispatching || !hasFix) return;
+    setDispatching(true);
+    setDispatchError(null);
+    setNoAmbulance(false);
+
+    try {
+      const result = await requestSimulatedAmbulance({
+        lat: coords.lat,
+        lng: coords.lng,
+        emergencyType,
+      });
+
+      if (result.reason === 'DUPLICATE_ACTIVE_REQUEST' && result.request_id) {
+        router.replace(`/(patient)/tracking?requestId=${result.request_id}` as Href);
+        return;
+      }
+
+      if (result.assigned && result.request_id) {
+        router.replace(`/(patient)/tracking?requestId=${result.request_id}` as Href);
+        return;
+      }
+
+      if (result.status === 'no_ambulance' || result.reason === 'NO_AMBULANCE_AVAILABLE') {
+        setNoAmbulance(true);
+        return;
+      }
+
+      setDispatchError('Unable to assign a simulated ambulance. Please try again.');
+    } catch (err) {
+      setDispatchError(
+        err instanceof Error ? err.message : 'Emergency dispatch failed. Please retry.'
+      );
+    } finally {
+      setDispatching(false);
+    }
+  };
+
   const handleSignOut = async () => {
     if (signingOut) return;
     setSigningOut(true);
@@ -117,6 +208,8 @@ export default function PatientHomeScreen() {
         return 'Getting Location...';
       case 'granted':
         return `GPS Active • ${nearbyAmbulances.length} nearby unit(s)`;
+      case 'demo':
+        return `Keystone Campus Selected • ${nearbyAmbulances.length} nearby unit(s)`;
       case 'manual':
         return `Manual Pin Selected • ${nearbyAmbulances.length} nearby unit(s)`;
       case 'denied':
@@ -264,6 +357,31 @@ export default function PatientHomeScreen() {
             </Pressable>
           </View>
 
+          {/* Pickup Location Selector Card */}
+          <View className="flex-row items-center justify-between bg-blue-50 rounded-2xl p-3.5 border border-blue-200">
+            <View className="flex-1 pr-2">
+              <Text className="text-xs font-semibold uppercase tracking-wider text-blue-900">
+                {locationStatus === 'demo'
+                  ? 'Demo Pickup Location'
+                  : locationStatus === 'manual'
+                    ? 'Manual Pickup Location'
+                    : 'GPS Pickup Location'}
+              </Text>
+              <Text className="text-xs text-slate-700 mt-0.5">
+                {locationLabel ? `${locationLabel} • ` : ''}
+                {hasFix
+                  ? `${coords.lat.toFixed(4)}, ${coords.lng.toFixed(4)}`
+                  : 'No location selected yet'}
+              </Text>
+            </View>
+            <Pressable
+              onPress={() => setPickupModalVisible(true)}
+              className="min-h-[44px] px-3.5 rounded-xl bg-info items-center justify-center active:opacity-90"
+            >
+              <Text className="text-xs font-bold text-white">Set Pickup Location</Text>
+            </Pressable>
+          </View>
+
           {/* Emergency Type Selection */}
           <View>
             <Text className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
@@ -272,15 +390,41 @@ export default function PatientHomeScreen() {
             <EmergencyTypeChips selected={emergencyType} onSelect={setEmergencyType} />
           </View>
 
-          {/* SOS Button (Dispatch Intentionally Unwired) */}
-          <View className="bg-rose-50 rounded-2xl p-3.5 border border-rose-200">
-            <View className="min-h-[52px] rounded-2xl bg-slate-200 items-center justify-center">
-              <Text className="text-base font-bold text-slate-600">
-                SOS Dispatch (Coming Soon — Guarded)
-              </Text>
-            </View>
-            <Text className="text-[11px] text-slate-600 text-center mt-2">
-              Selected: {emergencyType.toUpperCase()} • Live dispatch is disabled until simulated-only backend guard is enabled.
+          {/* SOS Dispatch Action */}
+          <View className="gap-2.5">
+            {dispatchError ? (
+              <View className="bg-rose-50 border border-rose-200 rounded-2xl p-3">
+                <Text className="text-xs text-emergencyDark">{dispatchError}</Text>
+              </View>
+            ) : null}
+
+            {noAmbulance ? (
+              <View className="bg-amber-50 border border-amber-200 rounded-2xl p-3.5">
+                <Text className="text-sm font-bold text-amber-900">
+                  No Simulated Ambulance Available
+                </Text>
+                <Text className="text-xs text-amber-800 mt-1">
+                  No simulated units are currently available within 25 km. For real emergencies, call 108 or 112.
+                </Text>
+                <Pressable
+                  onPress={() => void Linking.openURL('tel:108')}
+                  className="min-h-[44px] rounded-xl bg-amber-200/80 items-center justify-center mt-2.5"
+                >
+                  <Text className="text-xs font-bold text-amber-950">
+                    Call 108 (Real Emergency)
+                  </Text>
+                </Pressable>
+              </View>
+            ) : null}
+
+            <EmergencySOSButton
+              onPress={() => void handleSOS()}
+              disabled={!hasFix}
+              loading={dispatching}
+            />
+
+            <Text className="text-[11px] text-slate-500 text-center">
+              Simulated prototype • Dispatches only SIMULATED units • Real emergency: dial 108 / 112
             </Text>
           </View>
         </ScrollView>
@@ -289,6 +433,15 @@ export default function PatientHomeScreen() {
       <EditProfileModal
         visible={editVisible}
         onClose={() => setEditVisible(false)}
+      />
+
+      <PickupLocationModal
+        visible={pickupModalVisible}
+        currentCoords={coords}
+        onClose={() => setPickupModalVisible(false)}
+        onUseGps={() => void refreshLocation()}
+        onSelectKeystone={setDemoLocation}
+        onConfirmManual={setManualLocation}
       />
     </SafeAreaView>
   );

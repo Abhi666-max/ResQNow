@@ -1,0 +1,110 @@
+import { supabase } from '@/services/supabase';
+import type { Database } from '@/types/database.types';
+import type { EmergencyRequestStatus, EmergencyType } from '@/types/domain';
+
+export type EmergencyRequestRow = Database['public']['Tables']['emergency_requests']['Row'];
+export type AmbulanceRow = Database['public']['Tables']['ambulances']['Row'];
+
+export interface DispatchResponse {
+  success: boolean;
+  assigned: boolean;
+  request_id: string | null;
+  ambulance_id: string | null;
+  status: EmergencyRequestStatus | string;
+  distance_meters: number | null;
+  is_simulated: boolean;
+  reason: string | null;
+}
+
+export interface RequestSimulatedAmbulanceParams {
+  lat: number;
+  lng: number;
+  emergencyType: EmergencyType;
+  notes?: string | null;
+  pickupAddress?: string | null;
+}
+
+export async function requestSimulatedAmbulance(
+  params: RequestSimulatedAmbulanceParams
+): Promise<DispatchResponse> {
+  const { data, error } = await supabase.rpc('create_and_dispatch_request', {
+    p_lat: params.lat,
+    p_lng: params.lng,
+    p_emergency_type: params.emergencyType,
+    p_notes: params.notes ?? null,
+    p_pickup_address: params.pickupAddress ?? null,
+    p_prefer_simulated: true,
+  });
+
+  if (error) {
+    throw new Error(`Dispatch failed: ${error.message}`);
+  }
+
+  const result = data as unknown as DispatchResponse | null;
+  if (!result || typeof result !== 'object') {
+    throw new Error('Invalid dispatch response from server.');
+  }
+
+  if (result.assigned && result.is_simulated !== true) {
+    throw new Error('Safety check failed: non-simulated ambulance was returned.');
+  }
+
+  return result;
+}
+
+export async function cancelEmergencyRequest(requestId: string): Promise<void> {
+  const { error } = await supabase.rpc('advance_trip_status', {
+    p_request_id: requestId,
+    p_next_status: 'cancelled',
+  });
+
+  if (error) {
+    throw new Error(`Unable to cancel request: ${error.message}`);
+  }
+}
+
+export async function fetchActivePatientRequest(
+  patientId: string
+): Promise<EmergencyRequestRow | null> {
+  const { data, error } = await supabase
+    .from('emergency_requests')
+    .select('*')
+    .eq('patient_id', patientId)
+    .in('status', ['requested', 'assigned', 'en_route', 'arrived', 'in_transit'])
+    .order('requested_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(`Unable to check active request: ${error.message}`);
+  }
+
+  return data;
+}
+
+export async function fetchRequestWithAmbulance(requestId: string): Promise<{
+  request: EmergencyRequestRow;
+  ambulance: AmbulanceRow | null;
+}> {
+  const { data: request, error: reqError } = await supabase
+    .from('emergency_requests')
+    .select('*')
+    .eq('id', requestId)
+    .single();
+
+  if (reqError || !request) {
+    throw new Error(reqError?.message ?? 'Emergency request not found.');
+  }
+
+  let ambulance: AmbulanceRow | null = null;
+  if (request.ambulance_id) {
+    const { data: ambData } = await supabase
+      .from('ambulances')
+      .select('*')
+      .eq('id', request.ambulance_id)
+      .maybeSingle();
+    ambulance = ambData ?? null;
+  }
+
+  return { request, ambulance };
+}
