@@ -61,6 +61,10 @@ export type Database = {
           pickup_lat: number;
           pickup_lng: number;
           pickup_address: string | null;
+          hospital_id: string | null;
+          hospital_name: string | null;
+          hospital_lat: number | null;
+          hospital_lng: number | null;
           initial_eta_seconds: number | null;
           current_eta_seconds: number | null;
           distance_meters: number | null;
@@ -157,9 +161,16 @@ export type Database = {
         };
         Returns: Record<string, unknown>;
       };
+      select_hospital_for_request: {
+        Args: {
+          p_request_id: string;
+        };
+        Returns: Record<string, unknown>;
+      };
       start_simulated_hospital_transit: {
         Args: {
           p_request_id: string;
+          p_hospital_id: string;
           p_route_points: Array<[number, number]>;
         };
         Returns: Record<string, unknown>;

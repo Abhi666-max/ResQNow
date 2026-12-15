@@ -109,12 +109,48 @@ export async function fetchRequestWithAmbulance(requestId: string): Promise<{
   return { request, ambulance };
 }
 
+export interface SelectedHospital {
+  id: string;
+  name: string;
+  branch_address?: string;
+  lat: number;
+  lng: number;
+  distance_meters?: number;
+}
+
+export async function selectHospitalForRequest(
+  requestId: string
+): Promise<SelectedHospital | null> {
+  const { data, error } = await supabase.rpc('select_hospital_for_request', {
+    p_request_id: requestId,
+  });
+
+  if (error) {
+    throw new Error(`Unable to select hospital: ${error.message}`);
+  }
+
+  const res = data as {
+    success?: boolean;
+    found?: boolean;
+    hospital?: SelectedHospital;
+    reason?: string;
+  } | null;
+
+  if (!res?.found || !res.hospital) {
+    return null;
+  }
+
+  return res.hospital;
+}
+
 export async function startSimulatedHospitalTransit(
   requestId: string,
+  hospitalId: string,
   routePoints: Array<[number, number]>
 ): Promise<void> {
   const { error } = await supabase.rpc('start_simulated_hospital_transit', {
     p_request_id: requestId,
+    p_hospital_id: hospitalId,
     p_route_points: routePoints,
   });
 

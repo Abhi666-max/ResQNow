@@ -21,6 +21,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { EditProfileModal } from '@/components/EditProfileModal';
 import { EmergencySOSButton } from '@/components/EmergencySOSButton';
 import { EmergencyTypeChips } from '@/components/EmergencyTypeChips';
+import { HospitalVerificationModal } from '@/components/HospitalVerificationModal';
 import { PickupLocationModal } from '@/components/PickupLocationModal';
 import { RoleHeaderBar } from '@/components/RoleHeaderBar';
 import { useLocation } from '@/hooks/useLocation';
@@ -46,6 +47,7 @@ export default function PatientHomeScreen() {
   const [signingOut, setSigningOut] = useState(false);
   const [editVisible, setEditVisible] = useState(false);
   const [pickupModalVisible, setPickupModalVisible] = useState(false);
+  const [hospitalVerifyVisible, setHospitalVerifyVisible] = useState(false);
   const [emergencyType, setEmergencyType] = useState<EmergencyType>('general');
   const [dispatching, setDispatching] = useState(false);
   const [dispatchError, setDispatchError] = useState<string | null>(null);
@@ -398,9 +400,16 @@ export default function PatientHomeScreen() {
 
           {/* Emergency Type Selection */}
           <View>
-            <Text className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
-              Emergency Type
-            </Text>
+            <View className="flex-row items-center justify-between mb-1.5">
+              <Text className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                Emergency Type
+              </Text>
+              <Pressable onPress={() => setHospitalVerifyVisible(true)}>
+                <Text className="text-xs font-semibold text-info">
+                  Verify Hospital Pins
+                </Text>
+              </Pressable>
+            </View>
             <EmergencyTypeChips selected={emergencyType} onSelect={setEmergencyType} />
           </View>
 
@@ -456,6 +465,11 @@ export default function PatientHomeScreen() {
         onUseGps={() => void refreshLocation()}
         onSelectKeystone={setDemoLocation}
         onConfirmManual={setManualLocation}
+      />
+
+      <HospitalVerificationModal
+        visible={hospitalVerifyVisible}
+        onClose={() => setHospitalVerifyVisible(false)}
       />
     </SafeAreaView>
   );
