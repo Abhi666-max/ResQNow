@@ -1,6 +1,7 @@
+import { Camera, GeoJSONSource, Layer, Map } from '@maplibre/maplibre-react-native';
 import { useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -11,10 +12,16 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { ETACountdownCard } from '@/components/ETACountdownCard';
 import { RoleHeaderBar } from '@/components/RoleHeaderBar';
 import { SimulatedBadge } from '@/components/SimulatedBadge';
+import { useRealtimeTrip } from '@/hooks/useRealtimeTrip';
+import { useSimulationTicker } from '@/hooks/useSimulationTicker';
 import { cancelEmergencyRequest, fetchRequestWithAmbulance } from '@/services/dispatch';
+import { fetchRouteEta, type RouteEtaResult } from '@/services/routing';
 import { useAuthStore } from '@/stores/authStore';
+
+const OPENFREEMAP_STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
 
 const STATUS_LABELS: Record<string, string> = {
   requested: 'Requesting Ambulance',
@@ -35,12 +42,126 @@ export default function PatientTrackingScreen() {
   const [signingOut, setSigningOut] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
+  const [routeEta, setRouteEta] = useState<RouteEtaResult | null>(null);
+  const lastRouteFetchRef = useRef<number>(0);
+  const initializedSimRef = useRef<boolean>(false);
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['patient-request', requestId],
     queryFn: () => fetchRequestWithAmbulance(requestId as string),
     enabled: Boolean(requestId),
   });
+
+  const handleRealtimeUpdate = useCallback(() => {
+    void refetch();
+  }, [refetch]);
+
+  const { realtimeStatus } = useRealtimeTrip({
+    requestId,
+    ambulanceId: data?.request.ambulance_id,
+    onUpdate: handleRealtimeUpdate,
+  });
+
+  useSimulationTicker({
+    requestId,
+    isSimulated: Boolean(data?.request.is_simulated),
+    status: data?.request.status,
+    onStepped: handleRealtimeUpdate,
+  });
+
+  // Fetch route & ETA on dispatch and every 20 seconds while active
+  useEffect(() => {
+    const req = data?.request;
+    const amb = data?.ambulance;
+    if (!req || !amb) return;
+    if (req.status !== 'assigned' && req.status !== 'en_route') return;
+
+    const now = Date.now();
+    if (lastRouteFetchRef.current > 0 && now - lastRouteFetchRef.current < 20_000) {
+      return;
+    }
+    lastRouteFetchRef.current = now;
+
+    const shouldInit = Boolean(req.is_simulated) && !initializedSimRef.current;
+    if (shouldInit) {
+      initializedSimRef.current = true;
+    }
+
+    void fetchRouteEta({
+      originLat: amb.lat,
+      originLng: amb.lng,
+      destLat: req.pickup_lat,
+      destLng: req.pickup_lng,
+      requestId: req.id,
+      initSimulation: shouldInit,
+    }).then(setRouteEta);
+  }, [
+    data?.request?.id,
+    data?.request?.status,
+    data?.request?.is_simulated,
+    data?.request?.pickup_lat,
+    data?.request?.pickup_lng,
+    data?.ambulance?.lat,
+    data?.ambulance?.lng,
+  ]);
+
+  const routeGeoJson = useMemo(
+    () => ({
+      type: 'FeatureCollection' as const,
+      features:
+        routeEta && routeEta.route_points.length >= 2
+          ? [
+              {
+                type: 'Feature' as const,
+                geometry: {
+                  type: 'LineString' as const,
+                  coordinates: routeEta.route_points,
+                },
+                properties: {},
+              },
+            ]
+          : [],
+    }),
+    [routeEta]
+  );
+
+  const pickupGeoJson = useMemo(
+    () => ({
+      type: 'FeatureCollection' as const,
+      features: data?.request
+        ? [
+            {
+              type: 'Feature' as const,
+              geometry: {
+                type: 'Point' as const,
+                coordinates: [data.request.pickup_lng, data.request.pickup_lat],
+              },
+              properties: {},
+            },
+          ]
+        : [],
+    }),
+    [data?.request]
+  );
+
+  const ambulanceGeoJson = useMemo(
+    () => ({
+      type: 'FeatureCollection' as const,
+      features: data?.ambulance
+        ? [
+            {
+              type: 'Feature' as const,
+              geometry: {
+                type: 'Point' as const,
+                coordinates: [data.ambulance.lng, data.ambulance.lat],
+              },
+              properties: {},
+            },
+          ]
+        : [],
+    }),
+    [data?.ambulance]
+  );
 
   const handleSignOut = async () => {
     if (signingOut) return;
@@ -95,15 +216,15 @@ export default function PatientTrackingScreen() {
         isSigningOut={signingOut}
       />
 
-      <ScrollView contentContainerStyle={{ padding: 16, gap: 16 }}>
-        {isLoading ? (
-          <View className="bg-bgSurface rounded-3xl p-8 border border-slate-200 items-center">
-            <ActivityIndicator size="large" color="#E11D48" />
-            <Text className="text-sm text-slate-600 mt-3">
-              Loading emergency request details...
-            </Text>
-          </View>
-        ) : error || !data ? (
+      {isLoading ? (
+        <View className="flex-1 justify-center items-center px-6">
+          <ActivityIndicator size="large" color="#E11D48" />
+          <Text className="text-sm text-slate-600 mt-3">
+            Loading live tracking...
+          </Text>
+        </View>
+      ) : error || !data ? (
+        <View className="p-4">
           <View className="bg-rose-50 rounded-3xl p-5 border border-rose-200">
             <Text className="text-base font-bold text-emergencyDark">
               Unable to Load Request
@@ -120,65 +241,151 @@ export default function PatientTrackingScreen() {
               </Text>
             </Pressable>
           </View>
-        ) : (
-          <>
-            {/* Status Card */}
-            <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200">
-              <View className="flex-row items-center justify-between mb-2">
-                <Text className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                  Emergency Status
-                </Text>
-                {data.request.is_simulated ? <SimulatedBadge /> : null}
-              </View>
-              <Text className="text-2xl font-bold text-slate-900">
-                {STATUS_LABELS[data.request.status] ?? data.request.status}
-              </Text>
-              <Text className="text-sm text-slate-600 mt-1">
-                Type: {data.request.emergency_type.toUpperCase()}
-                {data.request.distance_meters !== null
-                  ? ` • ${(data.request.distance_meters / 1000).toFixed(2)} km away`
-                  : ''}
-              </Text>
-            </View>
+        </View>
+      ) : (
+        <View className="flex-1">
+          {/* Live MapLibre Tracking Map */}
+          <View className="flex-1 min-h-[240px] relative">
+            <Map style={{ flex: 1 }} mapStyle={OPENFREEMAP_STYLE_URL}>
+              <Camera
+                initialViewState={{
+                  center: [
+                    data.ambulance?.lng ?? data.request.pickup_lng,
+                    data.ambulance?.lat ?? data.request.pickup_lat,
+                  ],
+                  zoom: 13.5,
+                }}
+              />
 
-            {/* Assigned Simulated Ambulance Card */}
+              <GeoJSONSource id="route-line-source" data={routeGeoJson}>
+                <Layer
+                  id="route-line-layer"
+                  type="line"
+                  paint={{
+                    'line-color': '#2563EB',
+                    'line-width': 4,
+                    'line-opacity': 0.85,
+                  }}
+                />
+              </GeoJSONSource>
+
+              <GeoJSONSource id="pickup-pin-source" data={pickupGeoJson}>
+                <Layer
+                  id="pickup-pin-layer"
+                  type="circle"
+                  paint={{
+                    'circle-radius': 8,
+                    'circle-color': '#2563EB',
+                    'circle-stroke-width': 2.5,
+                    'circle-stroke-color': '#FFFFFF',
+                  }}
+                />
+              </GeoJSONSource>
+
+              <GeoJSONSource id="live-ambulance-source" data={ambulanceGeoJson}>
+                <Layer
+                  id="live-ambulance-halo"
+                  type="circle"
+                  paint={{
+                    'circle-radius': 16,
+                    'circle-color': '#7C3AED',
+                    'circle-opacity': 0.25,
+                  }}
+                />
+                <Layer
+                  id="live-ambulance-dot"
+                  type="circle"
+                  paint={{
+                    'circle-radius': 9,
+                    'circle-color': '#7C3AED',
+                    'circle-stroke-width': 2.5,
+                    'circle-color-transition': { duration: 300, delay: 0 },
+                    'circle-stroke-color': '#FFFFFF',
+                  }}
+                />
+              </GeoJSONSource>
+            </Map>
+
+            {/* Realtime Connection Pill */}
+            <View className="absolute top-3 left-3 right-3 flex-row justify-between items-center">
+              <View className="bg-bgSurface/95 rounded-full px-3 py-1.5 border border-slate-200 flex-row items-center gap-2">
+                <View
+                  className={`w-2 h-2 rounded-full ${
+                    realtimeStatus === 'connected'
+                      ? 'bg-available'
+                      : realtimeStatus === 'reconnecting'
+                        ? 'bg-enRoute'
+                        : 'bg-slate-400'
+                  }`}
+                />
+                <Text className="text-xs font-semibold text-slate-800">
+                  {realtimeStatus === 'connected'
+                    ? 'Live Tracking'
+                    : realtimeStatus === 'reconnecting'
+                      ? 'Reconnecting...'
+                      : 'Connecting...'}
+                </Text>
+              </View>
+              {data.request.is_simulated ? <SimulatedBadge /> : null}
+            </View>
+          </View>
+
+          {/* Bottom Tracking Sheet */}
+          <ScrollView
+            className="max-h-[52%] bg-bgPrimary border-t border-slate-200"
+            contentContainerStyle={{ padding: 16, gap: 12 }}
+          >
+            {data.request.status === 'arrived' ? (
+              <View className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3.5">
+                <Text className="text-sm font-bold text-emerald-900">
+                  Ambulance Has Arrived at Pickup!
+                </Text>
+                <Text className="text-xs text-emerald-800 mt-0.5">
+                  {data.ambulance?.vehicle_number} is at your selected pickup location.
+                </Text>
+              </View>
+            ) : null}
+
+            <ETACountdownCard
+              etaSeconds={routeEta?.duration_seconds ?? data.request.current_eta_seconds}
+              distanceMeters={routeEta?.distance_meters ?? data.request.distance_meters}
+              source={routeEta?.source ?? 'fallback'}
+              status={data.request.status}
+            />
+
             {data.ambulance ? (
-              <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200">
-                <View className="flex-row items-center justify-between mb-2">
-                  <Text className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                    Assigned Unit
-                  </Text>
-                  {data.ambulance.is_simulated ? <SimulatedBadge label="SIMULATED UNIT" /> : null}
+              <View className="bg-bgSurface rounded-2xl p-4 border border-slate-200">
+                <View className="flex-row items-center justify-between">
+                  <View>
+                    <Text className="text-base font-bold text-slate-900">
+                      {data.ambulance.vehicle_number} ({data.ambulance.vehicle_type})
+                    </Text>
+                    <Text className="text-xs text-slate-600 mt-0.5">
+                      Driver: {data.ambulance.driver_name} •{' '}
+                      {STATUS_LABELS[data.request.status] ?? data.request.status}
+                    </Text>
+                  </View>
+                  {data.ambulance.is_simulated ? <SimulatedBadge label="SIM" /> : null}
                 </View>
-                <Text className="text-xl font-bold text-slate-900">
-                  {data.ambulance.vehicle_number} ({data.ambulance.vehicle_type})
-                </Text>
-                <Text className="text-sm text-slate-600 mt-1">
-                  Driver: {data.ambulance.driver_name}
-                </Text>
-                <Text className="text-xs text-slate-500 mt-2">
-                  Live map tracking & dynamic route ETA will be enabled in Phase 3D.
-                </Text>
               </View>
             ) : null}
 
             {cancelError ? (
-              <View className="bg-rose-50 border border-rose-200 rounded-2xl p-3.5">
-                <Text className="text-sm text-emergencyDark">{cancelError}</Text>
+              <View className="bg-rose-50 border border-rose-200 rounded-2xl p-3">
+                <Text className="text-xs text-emergencyDark">{cancelError}</Text>
               </View>
             ) : null}
 
-            {/* Pre-arrival Cancel Button */}
             {canCancel ? (
               <Pressable
                 onPress={handleCancel}
                 disabled={cancelling}
-                className="min-h-[52px] rounded-2xl bg-slate-200 items-center justify-center active:bg-slate-300"
+                className="min-h-[48px] rounded-2xl bg-slate-200 items-center justify-center active:bg-slate-300"
               >
                 {cancelling ? (
                   <ActivityIndicator color="#0F172A" />
                 ) : (
-                  <Text className="text-base font-semibold text-slate-800">
+                  <Text className="text-sm font-semibold text-slate-800">
                     Cancel Ambulance Request
                   </Text>
                 )}
@@ -186,34 +393,30 @@ export default function PatientTrackingScreen() {
             ) : (
               <Pressable
                 onPress={() => router.replace('/(patient)')}
-                className="min-h-[52px] rounded-2xl bg-info items-center justify-center"
+                className="min-h-[48px] rounded-2xl bg-info items-center justify-center"
               >
-                <Text className="text-base font-bold text-white">
+                <Text className="text-sm font-bold text-white">
                   Back to Patient Home
                 </Text>
               </Pressable>
             )}
 
-            {/* Real Emergency Disclaimer */}
-            <View className="bg-amber-50 rounded-2xl p-4 border border-amber-200">
-              <Text className="text-xs font-bold text-amber-900">
+            <View className="bg-amber-50 rounded-2xl p-3.5 border border-amber-200">
+              <Text className="text-[11px] font-bold text-amber-900">
                 PROTOTYPE NOTICE — NOT FOR REAL EMERGENCIES
-              </Text>
-              <Text className="text-xs text-amber-800 mt-1 leading-4">
-                ResQNow is a simulated college demonstration prototype. For real medical emergencies in India, call 108 or 112 immediately.
               </Text>
               <Pressable
                 onPress={() => void Linking.openURL('tel:108')}
-                className="min-h-[44px] rounded-xl bg-amber-200/80 items-center justify-center mt-3"
+                className="min-h-[40px] rounded-xl bg-amber-200/80 items-center justify-center mt-2"
               >
                 <Text className="text-xs font-bold text-amber-950">
                   Call 108 (Real Emergency)
                 </Text>
               </Pressable>
             </View>
-          </>
-        )}
-      </ScrollView>
+          </ScrollView>
+        </View>
+      )}
     </SafeAreaView>
   );
 }

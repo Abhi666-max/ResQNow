@@ -70,7 +70,7 @@ export async function fetchActivePatientRequest(
     .from('emergency_requests')
     .select('*')
     .eq('patient_id', patientId)
-    .in('status', ['requested', 'assigned', 'en_route', 'arrived', 'in_transit'])
+    .in('status', ['requested', 'assigned', 'en_route', 'in_transit'])
     .order('requested_at', { ascending: false })
     .limit(1)
     .maybeSingle();
