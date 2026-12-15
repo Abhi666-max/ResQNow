@@ -41,6 +41,8 @@ export default function PatientHomeScreen() {
 
   const router = useRouter();
   const cameraRef = useRef<CameraRef>(null);
+  const lastCheckSeqRef = useRef(0);
+  const bookingInFlightRef = useRef(false);
   const [signingOut, setSigningOut] = useState(false);
   const [editVisible, setEditVisible] = useState(false);
   const [pickupModalVisible, setPickupModalVisible] = useState(false);
@@ -133,10 +135,16 @@ export default function PatientHomeScreen() {
 
   useEffect(() => {
     if (!user?.id) return;
+    let cancelled = false;
 
     const checkActive = async () => {
+      if (bookingInFlightRef.current) return;
+      const seq = ++lastCheckSeqRef.current;
       try {
         const active = await fetchActivePatientRequest(user.id);
+        if (cancelled || bookingInFlightRef.current || seq !== lastCheckSeqRef.current) {
+          return;
+        }
         if (active) {
           router.replace(`/(patient)/tracking?requestId=${active.id}` as Href);
         }
@@ -151,11 +159,16 @@ export default function PatientHomeScreen() {
         void checkActive();
       }
     });
-    return () => sub.remove();
+    return () => {
+      cancelled = true;
+      sub.remove();
+    };
   }, [user?.id, router]);
 
   const handleSOS = async () => {
     if (dispatching || !hasFix) return;
+    bookingInFlightRef.current = true;
+    lastCheckSeqRef.current += 1;
     setDispatching(true);
     setDispatchError(null);
     setNoAmbulance(false);
@@ -188,6 +201,7 @@ export default function PatientHomeScreen() {
         err instanceof Error ? err.message : 'Emergency dispatch failed. Please retry.'
       );
     } finally {
+      bookingInFlightRef.current = false;
       setDispatching(false);
     }
   };

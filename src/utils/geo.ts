@@ -49,3 +49,62 @@ export function formatDistance(meters: number | null): string {
   if (meters < 1000) return `${meters} m`;
   return `${(meters / 1000).toFixed(1)} km`;
 }
+
+export function calculateBearingDegrees(
+  fromLat: number,
+  fromLng: number,
+  toLat: number,
+  toLng: number
+): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const toDeg = (rad: number) => (rad * 180) / Math.PI;
+  const lat1 = toRad(fromLat);
+  const lat2 = toRad(toLat);
+  const dLng = toRad(toLng - fromLng);
+  const y = Math.sin(dLng) * Math.cos(lat2);
+  const x =
+    Math.cos(lat1) * Math.sin(lat2) -
+    Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLng);
+  return (toDeg(Math.atan2(y, x)) + 360) % 360;
+}
+
+export function trimRouteFromPosition(
+  routePoints: Array<[number, number]>,
+  currentLng: number,
+  currentLat: number
+): Array<[number, number]> {
+  if (!Array.isArray(routePoints) || routePoints.length < 2) {
+    return routePoints ?? [];
+  }
+  if (!Number.isFinite(currentLng) || !Number.isFinite(currentLat)) {
+    return routePoints;
+  }
+
+  let bestIdx = 0;
+  let bestDistSq = Infinity;
+
+  for (let i = 0; i < routePoints.length - 1; i++) {
+    const [ax, ay] = routePoints[i];
+    const [bx, by] = routePoints[i + 1];
+    const dx = bx - ax;
+    const dy = by - ay;
+    const lenSq = dx * dx + dy * dy;
+    const t =
+      lenSq > 0
+        ? Math.max(0, Math.min(1, ((currentLng - ax) * dx + (currentLat - ay) * dy) / lenSq))
+        : 0;
+    const px = ax + t * dx;
+    const py = ay + t * dy;
+    const distSq = (currentLng - px) ** 2 + (currentLat - py) ** 2;
+    if (distSq < bestDistSq) {
+      bestDistSq = distSq;
+      bestIdx = i;
+    }
+  }
+
+  const remaining = routePoints.slice(bestIdx + 1);
+  if (remaining.length === 0) {
+    return [[currentLng, currentLat], routePoints[routePoints.length - 1]];
+  }
+  return [[currentLng, currentLat], ...remaining];
+}

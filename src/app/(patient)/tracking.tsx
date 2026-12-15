@@ -1,4 +1,4 @@
-import { Camera, GeoJSONSource, Layer, Map } from '@maplibre/maplibre-react-native';
+import { Camera, GeoJSONSource, Images, Layer, Map } from '@maplibre/maplibre-react-native';
 import { useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -20,6 +20,7 @@ import { useSimulationTicker } from '@/hooks/useSimulationTicker';
 import { cancelEmergencyRequest, fetchRequestWithAmbulance } from '@/services/dispatch';
 import { fetchRouteEta, type RouteEtaResult } from '@/services/routing';
 import { useAuthStore } from '@/stores/authStore';
+import { calculateBearingDegrees, trimRouteFromPosition } from '@/utils/geo';
 
 const OPENFREEMAP_STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
 
@@ -45,6 +46,8 @@ export default function PatientTrackingScreen() {
   const [routeEta, setRouteEta] = useState<RouteEtaResult | null>(null);
   const lastRouteFetchRef = useRef<number>(0);
   const initializedSimRef = useRef<boolean>(false);
+  const prevAmbulanceRef = useRef<{ lat: number; lng: number } | null>(null);
+  const bearingRef = useRef<number>(0);
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['patient-request', requestId],
@@ -105,25 +108,42 @@ export default function PatientTrackingScreen() {
     data?.ambulance?.lng,
   ]);
 
-  const routeGeoJson = useMemo(
-    () => ({
+  const routeGeoJson = useMemo(() => {
+    const status = data?.request?.status;
+    if (
+      status === 'arrived' ||
+      status === 'completed' ||
+      status === 'cancelled' ||
+      !routeEta ||
+      routeEta.route_points.length < 2
+    ) {
+      return {
+        type: 'FeatureCollection' as const,
+        features: [],
+      };
+    }
+
+    const coords = data?.ambulance
+      ? trimRouteFromPosition(routeEta.route_points, data.ambulance.lng, data.ambulance.lat)
+      : routeEta.route_points;
+
+    return {
       type: 'FeatureCollection' as const,
       features:
-        routeEta && routeEta.route_points.length >= 2
+        coords.length >= 2
           ? [
               {
                 type: 'Feature' as const,
                 geometry: {
                   type: 'LineString' as const,
-                  coordinates: routeEta.route_points,
+                  coordinates: coords,
                 },
                 properties: {},
               },
             ]
           : [],
-    }),
-    [routeEta]
-  );
+    };
+  }, [routeEta, data?.ambulance?.lat, data?.ambulance?.lng, data?.request?.status]);
 
   const pickupGeoJson = useMemo(
     () => ({
@@ -144,24 +164,33 @@ export default function PatientTrackingScreen() {
     [data?.request]
   );
 
-  const ambulanceGeoJson = useMemo(
-    () => ({
+  const ambulanceGeoJson = useMemo(() => {
+    const amb = data?.ambulance;
+    if (amb) {
+      const prev = prevAmbulanceRef.current;
+      if (prev && (prev.lat !== amb.lat || prev.lng !== amb.lng)) {
+        bearingRef.current = calculateBearingDegrees(prev.lat, prev.lng, amb.lat, amb.lng);
+      }
+      prevAmbulanceRef.current = { lat: amb.lat, lng: amb.lng };
+    }
+    return {
       type: 'FeatureCollection' as const,
-      features: data?.ambulance
+      features: amb
         ? [
             {
               type: 'Feature' as const,
               geometry: {
                 type: 'Point' as const,
-                coordinates: [data.ambulance.lng, data.ambulance.lat],
+                coordinates: [amb.lng, amb.lat],
               },
-              properties: {},
+              properties: {
+                bearing: bearingRef.current,
+              },
             },
           ]
         : [],
-    }),
-    [data?.ambulance]
-  );
+    };
+  }, [data?.ambulance]);
 
   const handleSignOut = async () => {
     if (signingOut) return;
@@ -247,6 +276,11 @@ export default function PatientTrackingScreen() {
           {/* Live MapLibre Tracking Map */}
           <View className="flex-1 min-h-[240px] relative">
             <Map style={{ flex: 1 }} mapStyle={OPENFREEMAP_STYLE_URL}>
+              <Images
+                images={{
+                  ambulance: require('@/assets/images/ambulance-top.png'),
+                }}
+              />
               <Camera
                 initialViewState={{
                   center: [
@@ -287,20 +321,21 @@ export default function PatientTrackingScreen() {
                   id="live-ambulance-halo"
                   type="circle"
                   paint={{
-                    'circle-radius': 16,
-                    'circle-color': '#7C3AED',
-                    'circle-opacity': 0.25,
+                    'circle-radius': 18,
+                    'circle-color': '#2563EB',
+                    'circle-opacity': 0.18,
                   }}
                 />
                 <Layer
-                  id="live-ambulance-dot"
-                  type="circle"
-                  paint={{
-                    'circle-radius': 9,
-                    'circle-color': '#7C3AED',
-                    'circle-stroke-width': 2.5,
-                    'circle-color-transition': { duration: 300, delay: 0 },
-                    'circle-stroke-color': '#FFFFFF',
+                  id="live-ambulance-symbol"
+                  type="symbol"
+                  layout={{
+                    'icon-image': 'ambulance',
+                    'icon-size': 0.22,
+                    'icon-rotate': ['get', 'bearing'],
+                    'icon-rotation-alignment': 'map',
+                    'icon-allow-overlap': true,
+                    'icon-ignore-placement': true,
                   }}
                 />
               </GeoJSONSource>
