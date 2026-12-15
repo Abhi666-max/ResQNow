@@ -157,6 +157,13 @@ export type Database = {
         };
         Returns: Record<string, unknown>;
       };
+      start_simulated_hospital_transit: {
+        Args: {
+          p_request_id: string;
+          p_route_points: Array<[number, number]>;
+        };
+        Returns: Record<string, unknown>;
+      };
     };
   };
 }

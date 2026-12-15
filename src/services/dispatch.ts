@@ -108,3 +108,17 @@ export async function fetchRequestWithAmbulance(requestId: string): Promise<{
 
   return { request, ambulance };
 }
+
+export async function startSimulatedHospitalTransit(
+  requestId: string,
+  routePoints: Array<[number, number]>
+): Promise<void> {
+  const { error } = await supabase.rpc('start_simulated_hospital_transit', {
+    p_request_id: requestId,
+    p_route_points: routePoints,
+  });
+
+  if (error) {
+    throw new Error(`Unable to start hospital transit: ${error.message}`);
+  }
+}

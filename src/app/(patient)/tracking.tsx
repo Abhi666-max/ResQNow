@@ -17,10 +17,10 @@ import { RoleHeaderBar } from '@/components/RoleHeaderBar';
 import { SimulatedBadge } from '@/components/SimulatedBadge';
 import { useRealtimeTrip } from '@/hooks/useRealtimeTrip';
 import { useSimulationTicker } from '@/hooks/useSimulationTicker';
-import { cancelEmergencyRequest, fetchRequestWithAmbulance } from '@/services/dispatch';
+import { cancelEmergencyRequest, fetchRequestWithAmbulance, startSimulatedHospitalTransit } from '@/services/dispatch';
 import { fetchRouteEta, type RouteEtaResult } from '@/services/routing';
 import { useAuthStore } from '@/stores/authStore';
-import { calculateBearingDegrees, trimRouteFromPosition } from '@/utils/geo';
+import { calculateBearingDegrees, DEMO_HOSPITAL, trimRouteFromPosition } from '@/utils/geo';
 
 const OPENFREEMAP_STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
 
@@ -42,6 +42,7 @@ export default function PatientTrackingScreen() {
 
   const [signingOut, setSigningOut] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const [startingTransit, setStartingTransit] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
   const [routeEta, setRouteEta] = useState<RouteEtaResult | null>(null);
   const lastRouteFetchRef = useRef<number>(0);
@@ -77,7 +78,7 @@ export default function PatientTrackingScreen() {
     const req = data?.request;
     const amb = data?.ambulance;
     if (!req || !amb) return;
-    if (req.status !== 'assigned' && req.status !== 'en_route') return;
+    if (req.status !== 'assigned' && req.status !== 'en_route' && req.status !== 'in_transit') return;
 
     const now = Date.now();
     if (lastRouteFetchRef.current > 0 && now - lastRouteFetchRef.current < 20_000) {
@@ -85,7 +86,8 @@ export default function PatientTrackingScreen() {
     }
     lastRouteFetchRef.current = now;
 
-    const shouldInit = Boolean(req.is_simulated) && !initializedSimRef.current;
+    const isHospitalLeg = req.status === 'in_transit';
+    const shouldInit = !isHospitalLeg && Boolean(req.is_simulated) && !initializedSimRef.current;
     if (shouldInit) {
       initializedSimRef.current = true;
     }
@@ -93,8 +95,8 @@ export default function PatientTrackingScreen() {
     void fetchRouteEta({
       originLat: amb.lat,
       originLng: amb.lng,
-      destLat: req.pickup_lat,
-      destLng: req.pickup_lng,
+      destLat: isHospitalLeg ? DEMO_HOSPITAL.lat : req.pickup_lat,
+      destLng: isHospitalLeg ? DEMO_HOSPITAL.lng : req.pickup_lng,
       requestId: req.id,
       initSimulation: shouldInit,
     }).then(setRouteEta);
@@ -164,6 +166,26 @@ export default function PatientTrackingScreen() {
     [data?.request]
   );
 
+  const hospitalGeoJson = useMemo(
+    () => ({
+      type: 'FeatureCollection' as const,
+      features:
+        data?.request?.status === 'in_transit'
+          ? [
+              {
+                type: 'Feature' as const,
+                geometry: {
+                  type: 'Point' as const,
+                  coordinates: [DEMO_HOSPITAL.lng, DEMO_HOSPITAL.lat],
+                },
+                properties: {},
+              },
+            ]
+          : [],
+    }),
+    [data?.request?.status]
+  );
+
   const ambulanceGeoJson = useMemo(() => {
     const amb = data?.ambulance;
     if (amb) {
@@ -199,6 +221,34 @@ export default function PatientTrackingScreen() {
       await signOut();
     } finally {
       setSigningOut(false);
+    }
+  };
+
+  const handleStartHospitalTransit = async () => {
+    if (!requestId || !data?.request?.is_simulated || data.request.status !== 'arrived' || startingTransit) {
+      return;
+    }
+    setStartingTransit(true);
+    setCancelError(null);
+    try {
+      const originLat = data.ambulance?.lat ?? data.request.pickup_lat;
+      const originLng = data.ambulance?.lng ?? data.request.pickup_lng;
+      const route = await fetchRouteEta({
+        originLat,
+        originLng,
+        destLat: DEMO_HOSPITAL.lat,
+        destLng: DEMO_HOSPITAL.lng,
+      });
+      await startSimulatedHospitalTransit(requestId, route.route_points);
+      lastRouteFetchRef.current = Date.now();
+      setRouteEta(route);
+      await refetch();
+    } catch (err) {
+      setCancelError(
+        err instanceof Error ? err.message : 'Unable to start hospital transit.'
+      );
+    } finally {
+      setStartingTransit(false);
     }
   };
 
@@ -316,6 +366,19 @@ export default function PatientTrackingScreen() {
                 />
               </GeoJSONSource>
 
+              <GeoJSONSource id="hospital-pin-source" data={hospitalGeoJson}>
+                <Layer
+                  id="hospital-pin-layer"
+                  type="circle"
+                  paint={{
+                    'circle-radius': 10,
+                    'circle-color': '#10B981',
+                    'circle-stroke-width': 2.5,
+                    'circle-stroke-color': '#FFFFFF',
+                  }}
+                />
+              </GeoJSONSource>
+
               <GeoJSONSource id="live-ambulance-source" data={ambulanceGeoJson}>
                 <Layer
                   id="live-ambulance-halo"
@@ -425,15 +488,44 @@ export default function PatientTrackingScreen() {
                   </Text>
                 )}
               </Pressable>
-            ) : (
+            ) : data.request.status === 'arrived' && data.request.is_simulated ? (
               <Pressable
-                onPress={() => router.replace('/(patient)')}
-                className="min-h-[48px] rounded-2xl bg-info items-center justify-center"
+                onPress={() => void handleStartHospitalTransit()}
+                disabled={startingTransit}
+                className="min-h-[48px] rounded-2xl bg-emergency items-center justify-center"
               >
-                <Text className="text-sm font-bold text-white">
-                  Back to Patient Home
-                </Text>
+                {startingTransit ? (
+                  <ActivityIndicator color="#FFFFFF" />
+                ) : (
+                  <Text className="text-sm font-bold text-white">
+                    Start Hospital Transit (Demo)
+                  </Text>
+                )}
               </Pressable>
+            ) : data.request.status === 'in_transit' ? (
+              <View className="min-h-[48px] rounded-2xl bg-blue-50 border border-blue-200 items-center justify-center px-4">
+                <Text className="text-xs font-bold text-info">
+                  In Transit to {DEMO_HOSPITAL.name}
+                </Text>
+              </View>
+            ) : (
+              <View className="gap-2.5">
+                {data.request.status === 'completed' ? (
+                  <View className="rounded-2xl bg-emerald-50 border border-emerald-200 p-3 items-center">
+                    <Text className="text-sm font-bold text-emerald-800">
+                      Completed at Demo Hospital
+                    </Text>
+                  </View>
+                ) : null}
+                <Pressable
+                  onPress={() => router.replace('/(patient)')}
+                  className="min-h-[48px] rounded-2xl bg-info items-center justify-center"
+                >
+                  <Text className="text-sm font-bold text-white">
+                    Back to Patient Home
+                  </Text>
+                </Pressable>
+              </View>
             )}
 
             <View className="bg-amber-50 rounded-2xl p-3.5 border border-amber-200">

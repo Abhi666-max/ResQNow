@@ -22,7 +22,7 @@ export function useSimulationTicker({
   const isActiveSim =
     Boolean(requestId) &&
     isSimulated &&
-    (status === 'assigned' || status === 'en_route');
+    (status === 'assigned' || status === 'en_route' || status === 'in_transit');
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (next) => {
