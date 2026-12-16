@@ -25,7 +25,13 @@ import {
 } from '@/services/dispatch';
 import { fetchRouteEta, type RouteEtaResult } from '@/services/routing';
 import { useAuthStore } from '@/stores/authStore';
-import { calculateBearingDegrees, trimRouteFromPosition } from '@/utils/geo';
+import {
+  calculateBearingDegrees,
+  computeRouteRemainingMeters,
+  estimateEtaSeconds,
+  haversineDistanceMeters,
+  trimRouteFromPosition,
+} from '@/utils/geo';
 
 const OPENFREEMAP_STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
 
@@ -156,6 +162,36 @@ export default function PatientTrackingScreen() {
           : [],
     };
   }, [routeEta, data?.ambulance?.lat, data?.ambulance?.lng, data?.request?.status]);
+
+  const { liveDistanceMeters, liveEtaSeconds } = useMemo(() => {
+    const req = data?.request;
+    const amb = data?.ambulance;
+    const status = req?.status;
+
+    if (status === 'completed' || status === 'arrived') {
+      return { liveDistanceMeters: 0, liveEtaSeconds: 0 };
+    }
+    if (!req || status === 'cancelled' || status === 'no_ambulance') {
+      return { liveDistanceMeters: null, liveEtaSeconds: null };
+    }
+
+    const coords = routeGeoJson.features[0]?.geometry.coordinates;
+    if (coords && coords.length >= 2) {
+      const dist = computeRouteRemainingMeters(coords as Array<[number, number]>);
+      return { liveDistanceMeters: dist, liveEtaSeconds: estimateEtaSeconds(dist) };
+    }
+
+    if (amb) {
+      const destLat = status === 'in_transit' ? req.hospital_lat : req.pickup_lat;
+      const destLng = status === 'in_transit' ? req.hospital_lng : req.pickup_lng;
+      if (destLat != null && destLng != null) {
+        const dist = haversineDistanceMeters(amb.lat, amb.lng, destLat, destLng);
+        return { liveDistanceMeters: dist, liveEtaSeconds: estimateEtaSeconds(dist) };
+      }
+    }
+
+    return { liveDistanceMeters: null, liveEtaSeconds: null };
+  }, [data?.request, data?.ambulance, routeGeoJson]);
 
   const pickupGeoJson = useMemo(
     () => ({
@@ -468,8 +504,8 @@ export default function PatientTrackingScreen() {
             ) : null}
 
             <ETACountdownCard
-              etaSeconds={routeEta?.duration_seconds ?? data.request.current_eta_seconds}
-              distanceMeters={routeEta?.distance_meters ?? data.request.distance_meters}
+              etaSeconds={liveEtaSeconds}
+              distanceMeters={liveDistanceMeters}
               source={routeEta?.source ?? 'fallback'}
               status={data.request.status}
             />
@@ -556,16 +592,16 @@ export default function PatientTrackingScreen() {
               </View>
             )}
 
-            <View className="bg-amber-50 rounded-2xl p-3.5 border border-amber-200">
-              <Text className="text-[11px] font-bold text-amber-900">
-                PROTOTYPE NOTICE — NOT FOR REAL EMERGENCIES
+            <View className="flex-row items-center justify-between px-1 pt-1">
+              <Text className="text-[11px] text-slate-500">
+                Simulated trip • For real emergencies, dial 108
               </Text>
               <Pressable
                 onPress={() => void Linking.openURL('tel:108')}
-                className="min-h-[40px] rounded-xl bg-amber-200/80 items-center justify-center mt-2"
+                className="px-3 py-1.5 rounded-full bg-slate-100 border border-slate-200 active:bg-slate-200"
               >
-                <Text className="text-xs font-bold text-amber-950">
-                  Call 108 (Real Emergency)
+                <Text className="text-[11px] font-bold text-slate-800">
+                  Call 108
                 </Text>
               </Pressable>
             </View>

@@ -114,3 +114,16 @@ export function trimRouteFromPosition(
   }
   return [[currentLng, currentLat], ...remaining];
 }
+
+export function computeRouteRemainingMeters(
+  points: Array<[number, number]>
+): number {
+  if (!Array.isArray(points) || points.length < 2) return 0;
+  let total = 0;
+  for (let i = 0; i < points.length - 1; i++) {
+    const [lng1, lat1] = points[i];
+    const [lng2, lat2] = points[i + 1];
+    total += haversineDistanceMeters(lat1, lng1, lat2, lng2);
+  }
+  return total;
+}

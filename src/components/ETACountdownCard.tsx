@@ -23,6 +23,18 @@ export function ETACountdownCard({
   status,
 }: ETACountdownCardProps) {
   const activeIndex = STEPS.findIndex((s) => s.key === status);
+  const headlineEta =
+    status === 'completed'
+      ? 'Completed'
+      : status === 'arrived'
+        ? 'Arrived'
+        : status === 'cancelled'
+          ? 'Cancelled'
+          : formatEta(etaSeconds);
+  const headlineDistance =
+    status === 'completed' || status === 'arrived'
+      ? '0 km'
+      : formatDistance(distanceMeters);
 
   return (
     <View className="bg-bgSurface rounded-3xl p-4 border border-slate-200">
@@ -32,13 +44,13 @@ export function ETACountdownCard({
             style={{ fontVariant: ['tabular-nums'] }}
             className="text-3xl font-bold text-slate-900"
           >
-            {status === 'arrived' ? 'Arrived' : formatEta(etaSeconds)}
+            {headlineEta}
           </Text>
           <Text
             style={{ fontVariant: ['tabular-nums'] }}
             className="text-sm font-semibold text-slate-600"
           >
-            • {formatDistance(distanceMeters)}
+            • {headlineDistance}
           </Text>
         </View>
 
