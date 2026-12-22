@@ -1,4 +1,4 @@
-import { Link } from 'expo-router';
+import { type Href, Link, useRouter } from 'expo-router';
 import { useState } from 'react';
 import {
   ActivityIndicator,
@@ -11,12 +11,14 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthTextField } from '@/components/AuthTextField';
+import { ResQNowLogo } from '@/components/ResQNowLogo';
 import { signInWithEmail } from '@/services/auth';
 import { isSupabaseConfigured } from '@/services/supabase';
 import { useAuthStore } from '@/stores/authStore';
 import { formatAuthError, validateEmail, validatePassword } from '@/utils/validation';
 
 export default function LoginScreen() {
+  const router = useRouter();
   const refreshRoleAndProfile = useAuthStore((s) => s.refreshRoleAndProfile);
 
   const [email, setEmail] = useState('');
@@ -63,20 +65,32 @@ export default function LoginScreen() {
           contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 20 }}
           keyboardShouldPersistTaps="handled"
         >
-          <View className="items-center mb-8">
-            <View className="w-14 h-14 rounded-2xl bg-emergency items-center justify-center mb-3">
-              <Text className="text-2xl font-bold text-white">RQ</Text>
-            </View>
-            <Text className="text-2xl font-bold text-slate-900">ResQNow</Text>
-            <Text className="text-sm text-slate-600 mt-1">
+          <Pressable
+            onPress={() => router.replace('/(auth)/welcome' as Href)}
+            className="self-start min-h-[40px] px-3 rounded-full bg-bgSurface border border-slate-200 justify-center mb-5"
+          >
+            <Text className="text-xs font-semibold text-slate-700">← Back</Text>
+          </Pressable>
+
+          <View className="items-center mb-6">
+            <ResQNowLogo size="lg" />
+            <Text className="text-3xl font-extrabold tracking-tight text-slate-900 mt-3">
+              ResQ<Text className="text-emergency">Now</Text>
+            </Text>
+            <Text className="text-xs font-medium text-slate-500 mt-1">
               One Tap. Smarter Emergency Response.
             </Text>
           </View>
 
           <View className="bg-bgSurface rounded-3xl p-6 border border-slate-200">
-            <Text className="text-xl font-bold text-slate-900 mb-1">Sign In</Text>
-            <Text className="text-sm text-slate-600 mb-5">
-              Access your Patient, Driver, or Admin workspace
+            <View className="self-start px-2.5 py-1 rounded-full bg-rose-50 border border-rose-200 mb-3">
+              <Text className="text-[10px] font-bold uppercase tracking-wider text-emergencyDark">
+                User Account
+              </Text>
+            </View>
+            <Text className="text-2xl font-extrabold text-slate-900 mb-1">User Login</Text>
+            <Text className="text-sm text-slate-500 mb-5">
+              Sign in to request an ambulance and track live arrival
             </Text>
 
             {formError ? (
@@ -118,9 +132,8 @@ export default function LoginScreen() {
             <Pressable
               onPress={handleLogin}
               disabled={submitting}
-              className={`min-h-[54px] rounded-2xl items-center justify-center mt-2 ${
-                submitting ? 'bg-rose-400' : 'bg-emergency active:bg-emergencyDark'
-              }`}
+              className={`min-h-[54px] rounded-2xl items-center justify-center mt-2 ${submitting ? 'bg-rose-400' : 'bg-emergency active:bg-emergencyDark'
+                }`}
             >
               {submitting ? (
                 <ActivityIndicator color="#FFFFFF" />
@@ -133,7 +146,7 @@ export default function LoginScreen() {
               <Text className="text-sm text-slate-600">New to ResQNow?</Text>
               <Link href="/(auth)/register" asChild>
                 <Pressable className="min-h-[48px] justify-center px-1">
-                  <Text className="text-sm font-semibold text-info">Create Patient Account</Text>
+                  <Text className="text-sm font-semibold text-info">Create User Account</Text>
                 </Pressable>
               </Link>
             </View>

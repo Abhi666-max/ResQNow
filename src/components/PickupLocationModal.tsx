@@ -16,7 +16,6 @@ interface PickupLocationModalProps {
   currentCoords: Coordinates;
   onClose: () => void;
   onUseGps: () => void;
-  onSelectKeystone: () => void;
   onConfirmManual: (coords: Coordinates) => void;
 }
 
@@ -25,7 +24,6 @@ export function PickupLocationModal({
   currentCoords,
   onClose,
   onUseGps,
-  onSelectKeystone,
   onConfirmManual,
 }: PickupLocationModalProps) {
   const [latInput, setLatInput] = useState('');
@@ -113,30 +111,7 @@ export function PickupLocationModal({
               </Text>
             </Pressable>
 
-            {/* Option B: Keystone Campus (Demo) */}
-            <Pressable
-              onPress={() => {
-                onSelectKeystone();
-                onClose();
-              }}
-              className="bg-purple-50 border border-purple-200 rounded-2xl p-4 mb-4 active:opacity-90"
-            >
-              <View className="flex-row items-center justify-between">
-                <Text className="text-sm font-bold text-slate-900">
-                  Keystone School of Engineering
-                </Text>
-                <View className="px-2 py-0.5 rounded-full bg-purple-100 border border-purple-200">
-                  <Text className="text-[10px] font-bold text-simulated">
-                    DEMO PRESET
-                  </Text>
-                </View>
-              </View>
-              <Text className="text-xs text-slate-600 mt-0.5">
-                College Demo Location • 18.4470, 73.9374
-              </Text>
-            </Pressable>
-
-            {/* Option C: Enter Coordinates */}
+            {/* Option B: Enter Coordinates */}
             <View className="bg-bgPrimary border border-slate-200 rounded-2xl p-4">
               <Text className="text-sm font-bold text-slate-900 mb-3">
                 Enter Coordinates Manually
@@ -160,7 +135,7 @@ export function PickupLocationModal({
                       if (coordError) setCoordError(null);
                     }}
                     keyboardType="numbers-and-punctuation"
-                    placeholder="18.4470"
+                    placeholder="18.5204"
                     className="bg-bgSurface border border-slate-300 rounded-xl px-3 min-h-[48px] text-sm text-slate-900"
                   />
                 </View>
@@ -176,7 +151,7 @@ export function PickupLocationModal({
                       if (coordError) setCoordError(null);
                     }}
                     keyboardType="numbers-and-punctuation"
-                    placeholder="73.9374"
+                    placeholder="73.8567"
                     className="bg-bgSurface border border-slate-300 rounded-xl px-3 min-h-[48px] text-sm text-slate-900"
                   />
                 </View>

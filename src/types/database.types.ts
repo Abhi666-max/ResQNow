@@ -175,6 +175,19 @@ export type Database = {
         };
         Returns: Record<string, unknown>;
       };
+      accept_dispatch_offer: {
+        Args: {
+          p_offer_id: string;
+        };
+        Returns: Record<string, unknown>;
+      };
+      reject_or_expire_dispatch_offer: {
+        Args: {
+          p_offer_id: string;
+          p_reason?: string | null;
+        };
+        Returns: Record<string, unknown>;
+      };
     };
   };
 }

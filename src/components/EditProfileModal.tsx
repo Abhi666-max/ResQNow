@@ -7,12 +7,13 @@ import {
   Pressable,
   ScrollView,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { AuthTextField } from '@/components/AuthTextField';
 import { updateMyProfile } from '@/services/auth';
 import { useAuthStore } from '@/stores/authStore';
-import { formatAuthError, validateFullName, validatePhone } from '@/utils/validation';
+import { formatAuthError, validateFullName } from '@/utils/validation';
 
 interface EditProfileModalProps {
   visible: boolean;
@@ -35,7 +36,9 @@ export function EditProfileModal({ visible, onClose }: EditProfileModalProps) {
   useEffect(() => {
     if (visible) {
       setFullName(profile?.full_name ?? '');
-      setPhone(profile?.phone ?? '');
+      const raw = (profile?.phone ?? '').replace(/\D/g, '');
+      const tenDigits = raw.startsWith('91') && raw.length > 10 ? raw.slice(-10) : raw.slice(0, 10);
+      setPhone(tenDigits);
       setNameError(null);
       setPhoneError(null);
       setFormError(null);
@@ -43,11 +46,18 @@ export function EditProfileModal({ visible, onClose }: EditProfileModalProps) {
     }
   }, [visible, profile]);
 
+  const handlePhoneChange = (text: string) => {
+    const digits = text.replace(/\D/g, '').slice(0, 10);
+    setPhone(digits);
+    if (phoneError) setPhoneError(null);
+  };
+
   const handleSave = async () => {
     if (saving || !user?.id) return;
 
     const nErr = validateFullName(fullName);
-    const pErr = validatePhone(phone);
+    const pErr =
+      phone.length !== 10 ? 'Enter a valid 10-digit Indian mobile number.' : null;
     setNameError(nErr);
     setPhoneError(pErr);
     setFormError(null);
@@ -57,7 +67,7 @@ export function EditProfileModal({ visible, onClose }: EditProfileModalProps) {
 
     setSaving(true);
     try {
-      const updated = await updateMyProfile(user.id, fullName, phone);
+      const updated = await updateMyProfile(user.id, fullName, `+91${phone}`);
       setProfile(updated);
       setSavedMessage('Profile updated successfully.');
     } catch (err) {
@@ -116,19 +126,33 @@ export function EditProfileModal({ visible, onClose }: EditProfileModalProps) {
               editable={!saving}
             />
 
-            <AuthTextField
-              label="Phone Number"
-              value={phone}
-              onChangeText={(t) => {
-                setPhone(t);
-                if (phoneError) setPhoneError(null);
-              }}
-              placeholder="+91 98765 43210"
-              keyboardType="phone-pad"
-              autoComplete="tel"
-              error={phoneError}
-              editable={!saving}
-            />
+            <View className="mb-4">
+              <Text className="text-sm font-semibold text-slate-800 mb-1.5">
+                Mobile Number
+              </Text>
+              <View
+                className={`flex-row items-center bg-bgSurface border rounded-2xl px-4 min-h-[52px] ${
+                  phoneError ? 'border-emergency' : 'border-slate-300'
+                }`}
+              >
+                <View className="pr-3 mr-3 border-r border-slate-200">
+                  <Text className="text-base font-bold text-slate-700">+91</Text>
+                </View>
+                <TextInput
+                  className="flex-1 text-base text-slate-900 py-3"
+                  value={phone}
+                  onChangeText={handlePhoneChange}
+                  placeholder="9876543210"
+                  placeholderTextColor="#94A3B8"
+                  keyboardType="number-pad"
+                  maxLength={10}
+                  editable={!saving}
+                />
+              </View>
+              {phoneError ? (
+                <Text className="text-xs text-emergency mt-1.5">{phoneError}</Text>
+              ) : null}
+            </View>
 
             <View className="flex-row gap-3 mt-2">
               <Pressable

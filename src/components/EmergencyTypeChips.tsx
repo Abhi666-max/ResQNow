@@ -9,7 +9,7 @@ interface EmergencyTypeChipsProps {
 const EMERGENCY_OPTIONS: Array<{ type: EmergencyType; label: string }> = [
   { type: 'general', label: 'General' },
   { type: 'cardiac', label: 'Cardiac' },
-  { type: 'trauma', label: 'Trauma' },
+  { type: 'trauma', label: 'Accident / Trauma' },
   { type: 'maternity', label: 'Maternity' },
 ];
 

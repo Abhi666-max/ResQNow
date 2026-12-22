@@ -12,22 +12,24 @@ import {
   ActivityIndicator,
   AppState,
   Linking,
+  Modal,
   Pressable,
   ScrollView,
   Text,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { EditProfileModal } from '@/components/EditProfileModal';
 import { EmergencySOSButton } from '@/components/EmergencySOSButton';
 import { EmergencyTypeChips } from '@/components/EmergencyTypeChips';
 import { HospitalVerificationModal } from '@/components/HospitalVerificationModal';
 import { PickupLocationModal } from '@/components/PickupLocationModal';
-import { RoleHeaderBar } from '@/components/RoleHeaderBar';
+import { ResQNowLogo } from '@/components/ResQNowLogo';
 import { useLocation } from '@/hooks/useLocation';
 import { fetchNearbyAmbulanceSummary } from '@/services/ambulances';
 import {
+  type EmergencyRequestRow,
   fetchActivePatientRequest,
+  fetchPatientRequestHistory,
   requestSimulatedAmbulance,
 } from '@/services/dispatch';
 import { useAuthStore } from '@/stores/authStore';
@@ -45,9 +47,9 @@ export default function PatientHomeScreen() {
   const lastCheckSeqRef = useRef(0);
   const bookingInFlightRef = useRef(false);
   const [signingOut, setSigningOut] = useState(false);
-  const [editVisible, setEditVisible] = useState(false);
   const [pickupModalVisible, setPickupModalVisible] = useState(false);
   const [hospitalVerifyVisible, setHospitalVerifyVisible] = useState(false);
+  const [confirmSosVisible, setConfirmSosVisible] = useState(false);
   const [emergencyType, setEmergencyType] = useState<EmergencyType>('general');
   const [dispatching, setDispatching] = useState(false);
   const [dispatchError, setDispatchError] = useState<string | null>(null);
@@ -61,7 +63,6 @@ export default function PatientHomeScreen() {
     error: locationError,
     refreshLocation,
     setManualLocation,
-    setDemoLocation,
   } = useLocation();
 
   const canQueryNearby =
@@ -95,6 +96,17 @@ export default function PatientHomeScreen() {
     queryFn: () => fetchNearbyAmbulanceSummary(coords.lat, coords.lng),
     enabled: canQueryNearby,
     staleTime: 15_000,
+  });
+
+  const {
+    data: recentTrips = [],
+    isLoading: historyLoading,
+    error: historyError,
+  } = useQuery<EmergencyRequestRow[]>({
+    queryKey: ['patient-history', user?.id],
+    queryFn: () => fetchPatientRequestHistory(user!.id),
+    enabled: Boolean(user?.id),
+    staleTime: 30_000,
   });
 
   const patientGeoJson = useMemo(
@@ -238,11 +250,23 @@ export default function PatientHomeScreen() {
 
   return (
     <SafeAreaView className="flex-1 bg-bgPrimary">
-      <RoleHeaderBar
-        role="patient"
-        onSignOut={handleSignOut}
-        isSigningOut={signingOut}
-      />
+      <View className="px-4 py-3 flex-row items-center justify-between bg-bgSurface border-b border-slate-200">
+        <View className="flex-row items-center gap-2.5">
+          <ResQNowLogo size="sm" />
+          <Text className="text-lg font-extrabold text-slate-900">
+            Emergency Assistance
+          </Text>
+        </View>
+        <Pressable
+          onPress={() => router.push('/(patient)/profile' as Href)}
+          accessibilityLabel="Open Profile"
+          className="w-10 h-10 rounded-full bg-slate-100 border border-slate-200 items-center justify-center active:bg-slate-200"
+        >
+          <Text className="text-sm font-bold text-slate-800">
+            {(profile?.full_name?.[0] ?? user?.email?.[0] ?? 'U').toUpperCase()}
+          </Text>
+        </Pressable>
+      </View>
 
       <View className="flex-1">
         {/* MapLibre Patient & Nearby Ambulance Map */}
@@ -350,28 +374,11 @@ export default function PatientHomeScreen() {
           </View>
         </View>
 
-        {/* Bottom Action & Profile Sheet */}
+        {/* Bottom Action Sheet */}
         <ScrollView
           className="max-h-[46%] bg-bgSurface border-t border-slate-200 rounded-t-3xl"
           contentContainerStyle={{ padding: 16, gap: 14 }}
         >
-          {/* Patient Profile Summary (Phase 3A Preserved) */}
-          <View className="flex-row items-center justify-between bg-bgPrimary rounded-2xl p-3.5 border border-slate-200">
-            <View className="flex-1 pr-2">
-              <Text className="text-sm font-bold text-slate-900">
-                {profile?.full_name || 'ResQNow Patient'}
-              </Text>
-              <Text className="text-xs text-slate-600">
-                {user?.email ?? 'No email'} • {profile?.phone || 'No phone'}
-              </Text>
-            </View>
-            <Pressable
-              onPress={() => setEditVisible(true)}
-              className="min-h-[44px] px-3.5 rounded-xl bg-bgSurface border border-slate-300 items-center justify-center"
-            >
-              <Text className="text-xs font-semibold text-slate-800">Edit Profile</Text>
-            </Pressable>
-          </View>
 
           {/* Pickup Location Selector Card */}
           <View className="flex-row items-center justify-between bg-blue-50 rounded-2xl p-3.5 border border-blue-200">
@@ -441,29 +448,56 @@ export default function PatientHomeScreen() {
             ) : null}
 
             <EmergencySOSButton
-              onPress={() => void handleSOS()}
+              onPress={() => setConfirmSosVisible(true)}
               disabled={!hasFix}
               loading={dispatching}
             />
 
-            <Text className="text-[11px] text-slate-500 text-center">
-              Simulated prototype • Dispatches only SIMULATED units • Real emergency: dial 108 / 112
-            </Text>
+            <View className="mt-2 pt-3 border-t border-slate-100 gap-2">
+              <Text className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                Recent Trips
+              </Text>
+              {historyLoading ? (
+                <ActivityIndicator color="#0F172A" />
+              ) : historyError ? (
+                <Text className="text-xs text-emergencyDark">
+                  Unable to load recent trips.
+                </Text>
+              ) : recentTrips.length === 0 ? (
+                <Text className="text-xs text-slate-500">No past trips yet.</Text>
+              ) : (
+                recentTrips.map((trip) => (
+                  <Pressable
+                    key={trip.id}
+                    onPress={() =>
+                      router.push(`/(patient)/tracking?requestId=${trip.id}` as Href)
+                    }
+                    className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 flex-row items-center justify-between active:bg-slate-100"
+                  >
+                    <View className="flex-1 pr-2">
+                      <Text className="text-xs font-bold text-slate-800 uppercase">
+                        {trip.emergency_type} • {trip.status.replace('_', ' ')}
+                      </Text>
+                      <Text className="text-[11px] text-slate-500">
+                        {trip.hospital_name ?? `${trip.pickup_lat.toFixed(3)}, ${trip.pickup_lng.toFixed(3)}`}
+                      </Text>
+                    </View>
+                    <Text className="text-[10px] font-semibold text-info">
+                      {new Date(trip.requested_at).toLocaleDateString()} ›
+                    </Text>
+                  </Pressable>
+                ))
+              )}
+            </View>
           </View>
         </ScrollView>
       </View>
-
-      <EditProfileModal
-        visible={editVisible}
-        onClose={() => setEditVisible(false)}
-      />
 
       <PickupLocationModal
         visible={pickupModalVisible}
         currentCoords={coords}
         onClose={() => setPickupModalVisible(false)}
         onUseGps={() => void refreshLocation()}
-        onSelectKeystone={setDemoLocation}
         onConfirmManual={setManualLocation}
       />
 
@@ -471,6 +505,87 @@ export default function PatientHomeScreen() {
         visible={hospitalVerifyVisible}
         onClose={() => setHospitalVerifyVisible(false)}
       />
+
+      <Modal
+        visible={confirmSosVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => (dispatching ? undefined : setConfirmSosVisible(false))}
+      >
+        <View className="flex-1 bg-black/50 justify-center p-5">
+          <View className="bg-bgSurface rounded-3xl p-6 border border-slate-200 gap-4">
+            <View className="flex-row items-center justify-between">
+              <Text className="text-lg font-extrabold text-slate-900">
+                Confirm Emergency Request
+              </Text>
+              <Pressable
+                onPress={() => setConfirmSosVisible(false)}
+                disabled={dispatching}
+                className="w-8 h-8 rounded-full bg-slate-100 items-center justify-center"
+              >
+                <Text className="text-xs font-bold text-slate-700">✕</Text>
+              </Pressable>
+            </View>
+
+            <View className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 gap-1.5">
+              <Text className="text-xs text-slate-500">
+                Category:{' '}
+                <Text className="font-bold text-slate-900 uppercase">
+                  {emergencyType === 'trauma' ? 'Accident / Trauma' : emergencyType}
+                </Text>
+              </Text>
+              <Text className="text-xs text-slate-500">
+                Pickup:{' '}
+                <Text className="font-semibold text-slate-800">
+                  {coords.lat.toFixed(4)}, {coords.lng.toFixed(4)}
+                </Text>
+              </Text>
+            </View>
+
+            <Pressable
+              onPress={() => {
+                setConfirmSosVisible(false);
+                void handleSOS();
+              }}
+              disabled={dispatching}
+              className="min-h-[52px] rounded-2xl bg-emergency items-center justify-center active:bg-emergencyDark"
+            >
+              {dispatching ? (
+                <ActivityIndicator color="#FFFFFF" />
+              ) : (
+                <Text className="text-sm font-bold text-white">
+                  Confirm Emergency Request
+                </Text>
+              )}
+            </Pressable>
+
+            <Pressable
+              onPress={() => setConfirmSosVisible(false)}
+              disabled={dispatching}
+              className="min-h-[42px] rounded-xl bg-slate-100 items-center justify-center"
+            >
+              <Text className="text-xs font-semibold text-slate-700">Cancel</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Bottom Navigation (Icon-Only) */}
+      <View className="flex-row bg-bgSurface border-t border-slate-200 px-4 py-2">
+        <Pressable
+          accessibilityLabel="Home"
+          className="flex-1 min-h-[44px] items-center justify-center"
+        >
+          <Text className="text-xl text-emergency">⌂</Text>
+        </Pressable>
+        <Pressable
+          accessibilityLabel="Profile"
+          onPress={() => router.push('/(patient)/profile' as Href)}
+          className="flex-1 min-h-[44px] items-center justify-center"
+        >
+          <Text className="text-lg text-slate-400">👤</Text>
+        </Pressable>
+      </View>
     </SafeAreaView>
   );
 }

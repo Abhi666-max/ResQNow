@@ -1,9 +1,3 @@
-export const DEMO_HOSPITAL = {
-  name: 'Keystone Demo Hospital (Simulated)',
-  lat: 18.4562,
-  lng: 73.9285,
-} as const;
-
 export function haversineDistanceMeters(
   lat1: number,
   lng1: number,

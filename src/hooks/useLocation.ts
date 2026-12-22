@@ -43,7 +43,7 @@ export function useLocation() {
         if (!perm.canAskAgain) {
           setStatus('permanently_denied');
           setError(
-            'Location permission is permanently denied. Enable Location in Android Settings, or choose Keystone Campus / Manual Coordinates.'
+            'Location permission is permanently denied. Enable Location in Android Settings, or enter Manual Coordinates.'
           );
           return;
         }
@@ -54,7 +54,7 @@ export function useLocation() {
         setStatus(perm.canAskAgain ? 'denied' : 'permanently_denied');
         setError(
           perm.canAskAgain
-            ? 'Location permission denied. Use Set Pickup Location to pick Keystone Campus or enter coordinates.'
+            ? 'Location permission denied. Use Set Pickup Location to enter coordinates.'
             : 'Location permission is permanently denied. Use Set Pickup Location or enable Location in Android Settings.'
         );
         return;

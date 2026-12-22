@@ -109,6 +109,43 @@ export async function fetchRequestWithAmbulance(requestId: string): Promise<{
   return { request, ambulance };
 }
 
+export async function fetchPatientRequestHistory(
+  patientId: string
+): Promise<EmergencyRequestRow[]> {
+  const { data, error } = await supabase
+    .from('emergency_requests')
+    .select('*')
+    .eq('patient_id', patientId)
+    .in('status', ['completed', 'cancelled', 'no_ambulance'])
+    .order('requested_at', { ascending: false })
+    .limit(5);
+
+  if (error) {
+    throw new Error(`Unable to load request history: ${error.message}`);
+  }
+
+  return data ?? [];
+}
+
+export async function expireStaleOfferForRequest(requestId: string): Promise<void> {
+  const { data } = await supabase
+    .from('dispatch_offers' as never)
+    .select('id, expires_at')
+    .eq('request_id', requestId)
+    .eq('status', 'pending')
+    .lte('expires_at', new Date().toISOString())
+    .limit(1)
+    .maybeSingle();
+
+  const row = data as { id?: string } | null;
+  if (!row?.id) return;
+
+  await supabase.rpc('reject_or_expire_dispatch_offer', {
+    p_offer_id: row.id,
+    p_reason: 'OFFER_EXPIRED',
+  });
+}
+
 export interface SelectedHospital {
   id: string;
   name: string;

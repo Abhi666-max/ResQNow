@@ -15,10 +15,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ETACountdownCard } from '@/components/ETACountdownCard';
 import { RoleHeaderBar } from '@/components/RoleHeaderBar';
 import { SimulatedBadge } from '@/components/SimulatedBadge';
+import { TripChatModal } from '@/components/TripChatModal';
 import { useRealtimeTrip } from '@/hooks/useRealtimeTrip';
 import { useSimulationTicker } from '@/hooks/useSimulationTicker';
 import {
   cancelEmergencyRequest,
+  expireStaleOfferForRequest,
   fetchRequestWithAmbulance,
   selectHospitalForRequest,
   startSimulatedHospitalTransit,
@@ -50,8 +52,10 @@ export default function PatientTrackingScreen() {
   const router = useRouter();
   const { requestId } = useLocalSearchParams<{ requestId?: string }>();
   const signOut = useAuthStore((s) => s.signOut);
+  const user = useAuthStore((s) => s.user);
 
   const [signingOut, setSigningOut] = useState(false);
+  const [chatVisible, setChatVisible] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [startingTransit, setStartingTransit] = useState(false);
   const [hospitalAddress, setHospitalAddress] = useState<string | null>(null);
@@ -84,6 +88,19 @@ export default function PatientTrackingScreen() {
     status: data?.request.status,
     onStepped: handleRealtimeUpdate,
   });
+
+  // Cascade expired driver offers while searching ('requested')
+  useEffect(() => {
+    if (!requestId || data?.request.status !== 'requested') return;
+    const id = setInterval(() => {
+      void expireStaleOfferForRequest(requestId)
+        .then(() => refetch())
+        .catch(() => {
+          // Non-fatal; next interval or Realtime update will reconcile
+        });
+    }, 5000);
+    return () => clearInterval(id);
+  }, [requestId, data?.request.status, refetch]);
 
   // Fetch route & ETA on dispatch and every 20 seconds while active
   useEffect(() => {
@@ -312,7 +329,9 @@ export default function PatientTrackingScreen() {
   };
 
   const canCancel =
-    data?.request.status === 'assigned' || data?.request.status === 'en_route';
+    data?.request.status === 'requested' ||
+    data?.request.status === 'assigned' ||
+    data?.request.status === 'en_route';
 
   const handleCancel = () => {
     if (!requestId || !canCancel || cancelling) return;
@@ -503,12 +522,41 @@ export default function PatientTrackingScreen() {
               </View>
             ) : null}
 
-            <ETACountdownCard
-              etaSeconds={liveEtaSeconds}
-              distanceMeters={liveDistanceMeters}
-              source={routeEta?.source ?? 'fallback'}
-              status={data.request.status}
-            />
+            {data.request.status === 'requested' ? (
+              <View className="bg-bgSurface rounded-3xl p-4 border border-slate-200 flex-row items-center gap-3">
+                <ActivityIndicator color="#E11D48" />
+                <View className="flex-1">
+                  <Text className="text-base font-bold text-slate-900">
+                    Searching for nearby driver...
+                  </Text>
+                  <Text className="text-xs text-slate-600 mt-0.5">
+                    Matching you with the nearest suitable simulated ambulance.
+                  </Text>
+                </View>
+              </View>
+            ) : data.request.status === 'no_ambulance' ? (
+              <View className="bg-rose-50 rounded-3xl p-4 border border-rose-200 gap-2.5">
+                <Text className="text-base font-bold text-emergencyDark">
+                  No Ambulance Available
+                </Text>
+                <Text className="text-xs text-slate-700">
+                  No eligible driver accepted this request. Please try again or dial 108 for real emergencies.
+                </Text>
+                <Pressable
+                  onPress={() => router.replace('/(patient)')}
+                  className="min-h-[42px] rounded-xl bg-emergency items-center justify-center"
+                >
+                  <Text className="text-xs font-bold text-white">Try Again</Text>
+                </Pressable>
+              </View>
+            ) : (
+              <ETACountdownCard
+                etaSeconds={liveEtaSeconds}
+                distanceMeters={liveDistanceMeters}
+                source={routeEta?.source ?? 'fallback'}
+                status={data.request.status}
+              />
+            )}
 
             {data.ambulance ? (
               <View className="bg-bgSurface rounded-2xl p-4 border border-slate-200">
@@ -524,6 +572,14 @@ export default function PatientTrackingScreen() {
                   </View>
                   {data.ambulance.is_simulated ? <SimulatedBadge label="SIM" /> : null}
                 </View>
+                {['assigned', 'en_route', 'arrived', 'in_transit'].includes(data.request.status) ? (
+                  <Pressable
+                    onPress={() => setChatVisible(true)}
+                    className="min-h-[42px] rounded-xl bg-slate-900 items-center justify-center mt-3"
+                  >
+                    <Text className="text-xs font-bold text-white">Message Driver</Text>
+                  </Pressable>
+                ) : null}
               </View>
             ) : null}
 
@@ -608,6 +664,20 @@ export default function PatientTrackingScreen() {
           </ScrollView>
         </View>
       )}
+
+      {requestId && user?.id ? (
+        <TripChatModal
+          visible={chatVisible}
+          onClose={() => setChatVisible(false)}
+          requestId={requestId}
+          userId={user.id}
+          senderRole="patient"
+          canSend={['assigned', 'en_route', 'arrived', 'in_transit'].includes(
+            data?.request.status ?? ''
+          )}
+          title="Chat with Driver"
+        />
+      ) : null}
     </SafeAreaView>
   );
 }

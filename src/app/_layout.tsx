@@ -44,7 +44,7 @@ function AuthNavigationGate() {
 
     if (status === 'unauthenticated') {
       if (topSegment !== '(auth)') {
-        router.replace('/(auth)/login');
+        router.replace('/(auth)/welcome' as never);
       }
       return;
     }
@@ -93,6 +93,7 @@ function AuthNavigationGate() {
 }
 
 export default function RootLayout() {
+  const userId = useAuthStore((s) => s.user?.id ?? null);
   const [queryClient] = useState(
     () =>
       new QueryClient({
@@ -104,6 +105,10 @@ export default function RootLayout() {
         },
       })
   );
+
+  useEffect(() => {
+    queryClient.clear();
+  }, [userId, queryClient]);
 
   return (
     <QueryClientProvider client={queryClient}>

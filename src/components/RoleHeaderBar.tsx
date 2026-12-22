@@ -1,4 +1,5 @@
 import { Pressable, Text, View } from 'react-native';
+import { ResQNowLogo } from '@/components/ResQNowLogo';
 import type { UserRole } from '@/types/domain';
 
 interface RoleHeaderBarProps {
@@ -33,9 +34,7 @@ export function RoleHeaderBar({
       }`}
     >
       <View className="flex-row items-center gap-2.5">
-        <View className="w-9 h-9 rounded-xl bg-emergency items-center justify-center">
-          <Text className="text-sm font-bold text-white">RQ</Text>
-        </View>
+        <ResQNowLogo size="sm" dark={dark} />
         <View>
           <Text className={`text-base font-bold ${dark ? 'text-white' : 'text-slate-900'}`}>
             ResQNow
