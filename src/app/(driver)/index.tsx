@@ -342,12 +342,38 @@ export default function DriverHomeScreen() {
 
   return (
     <SafeAreaView className="flex-1 bg-bgPrimary">
-      <RoleHeaderBar
-        role="driver"
-        dark
-        onSignOut={handleSignOut}
-        isSigningOut={signingOut}
-      />
+      <View className="flex-row items-center justify-between px-4 py-3 bg-bgSurface border-b border-slate-200">
+        <View className="flex-row items-center gap-2.5">
+          <Text className="text-lg font-extrabold text-slate-900">
+            {t.driverConsole}
+          </Text>
+          <View
+            className={`px-2.5 py-0.5 rounded-full ${
+              isOnline ? 'bg-emerald-100' : 'bg-slate-100'
+            }`}
+          >
+            <Text
+              className={`text-[10px] font-extrabold uppercase tracking-wider ${
+                isOnline ? 'text-emerald-800' : 'text-slate-600'
+              }`}
+            >
+              {isOnline ? 'Online' : 'Offline'}
+            </Text>
+          </View>
+        </View>
+
+        <View className="flex-row items-center gap-2">
+          <Pressable
+            accessibilityLabel="Driver Profile"
+            onPress={() => router.push('/(driver)/profile' as Href)}
+            className="w-10 h-10 rounded-full bg-slate-900 items-center justify-center"
+          >
+            <Text className="text-sm font-extrabold text-white">
+              {(profile?.full_name?.[0] ?? user?.email?.[0] ?? 'D').toUpperCase()}
+            </Text>
+          </Pressable>
+        </View>
+      </View>
 
       <ScrollView
         contentContainerStyle={{ padding: 16, gap: 16 }}
@@ -358,73 +384,50 @@ export default function DriverHomeScreen() {
           />
         }
       >
-        <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200">
+        <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200 gap-4">
           <View className="flex-row items-center justify-between">
-            <View className="flex-1">
-              <Text className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                {t.driverConsole}
-              </Text>
-              <Text className="text-2xl font-bold text-slate-900 mt-1">
+            <View className="flex-1 pr-3">
+              <Text className="text-xl font-extrabold text-slate-900">
                 {profile?.full_name ?? 'ResQNow Driver'}
               </Text>
-              <Text className="text-sm text-slate-600 mt-0.5">
-                {user?.email ?? 'Verified Driver Account'}
-              </Text>
+              {ambulance ? (
+                <Text className="text-xs font-medium text-slate-500 mt-0.5">
+                  {ambulance.vehicle_number} • {ambulance.vehicle_type}
+                </Text>
+              ) : null}
             </View>
-            <View className="flex-row items-center gap-2">
-              <Pressable
-                onPress={() => router.push('/(driver)/settings' as Href)}
-                className="px-3 py-1.5 rounded-xl bg-slate-100 border border-slate-200"
-              >
-                <Text className="text-xs font-semibold text-slate-800">{t.settings}</Text>
-              </Pressable>
-              <Pressable
-                onPress={() => router.push('/(driver)/profile' as Href)}
-                className="px-3 py-1.5 rounded-xl bg-slate-900"
-              >
-                <Text className="text-xs font-semibold text-white">{t.profile}</Text>
-              </Pressable>
-            </View>
+            {ambulance ? (
+              <View className="px-3 py-1 rounded-full bg-blue-50 border border-blue-200">
+                <Text className="text-xs font-bold text-info uppercase">
+                  {ambulance.status.replace('_', ' ')}
+                </Text>
+              </View>
+            ) : null}
           </View>
 
           {loading ? (
-            <ActivityIndicator color="#0F172A" style={{ marginTop: 16 }} />
+            <ActivityIndicator color="#0F172A" style={{ marginTop: 8 }} />
           ) : ambulance ? (
-            <View className="mt-4 pt-4 border-t border-slate-100 gap-3">
-              <View className="flex-row items-center justify-between">
-                <Text className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                  My Ambulance / Assigned Vehicle
-                </Text>
-                <Pressable
-                  onPress={() => void handleToggleAvailability()}
-                  disabled={toggling}
-                  className={`min-h-[40px] px-4 rounded-xl items-center justify-center ${
-                    isOnline ? 'bg-emerald-600' : 'bg-slate-800'
-                  }`}
-                >
-                  {toggling ? (
-                    <ActivityIndicator color="#FFFFFF" />
-                  ) : (
-                    <Text className="text-xs font-bold text-white">
-                      {isOnline ? 'Go Offline' : 'Go Online'}
-                    </Text>
-                  )}
-                </Pressable>
-              </View>
-
-              <View className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 gap-1.5">
-                <View className="flex-row items-center justify-between">
-                  <Text className="text-base font-extrabold text-slate-900">
-                    {ambulance.vehicle_number}
+            <View className="gap-3">
+              <Pressable
+                onPress={() => void handleToggleAvailability()}
+                disabled={toggling}
+                className={`min-h-[52px] rounded-2xl items-center justify-center shadow-sm ${
+                  isOnline ? 'bg-emerald-600 active:bg-emerald-700' : 'bg-slate-900 active:bg-slate-800'
+                }`}
+              >
+                {toggling ? (
+                  <ActivityIndicator color="#FFFFFF" />
+                ) : (
+                  <Text className="text-sm font-extrabold text-white tracking-wide">
+                    {isOnline ? 'Online — Tap to Go Offline' : 'Go Online'}
                   </Text>
-                  <View className="px-2.5 py-0.5 rounded-full bg-blue-100">
-                    <Text className="text-[11px] font-bold text-info">
-                      {ambulance.vehicle_type}
-                    </Text>
-                  </View>
-                </View>
-                <Text className="text-xs text-slate-700">
-                  Assigned Driver: {ambulance.driver_name}
+                )}
+              </Pressable>
+
+              <View className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 gap-1">
+                <Text className="text-xs font-semibold text-slate-700">
+                  Vehicle: {ambulance.vehicle_number} ({ambulance.vehicle_type})
                 </Text>
                 <Text className="text-xs text-slate-600">
                   Status: {ambulance.status.replace('_', ' ')} •{' '}
@@ -603,7 +606,7 @@ export default function DriverHomeScreen() {
               </Pressable>
             ) : null}
             <Pressable
-              onPress={() => setChatVisible(true)}
+              onPress={() => router.push(`/(driver)/chat?requestId=${activeTrip.id}` as Href)}
               className="min-h-[42px] rounded-2xl bg-slate-900 items-center justify-center"
             >
               <Text className="text-xs font-bold text-white">Message User</Text>
@@ -618,34 +621,6 @@ export default function DriverHomeScreen() {
             </Text>
           </View>
         )}
-
-        <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200 gap-2.5">
-          <Text className="text-base font-bold text-slate-900">
-            Recent Trips ({tripHistory.length})
-          </Text>
-          {tripHistory.length === 0 ? (
-            <Text className="text-xs text-slate-500">No completed or cancelled trips yet.</Text>
-          ) : (
-            tripHistory.map((item) => (
-              <View
-                key={item.id}
-                className="rounded-2xl bg-slate-50 border border-slate-200 p-3 flex-row items-center justify-between"
-              >
-                <View className="flex-1 pr-2">
-                  <Text className="text-xs font-bold text-slate-900 uppercase">
-                    {item.emergency_type} • {item.status.replace('_', ' ')}
-                  </Text>
-                  <Text className="text-[11px] text-slate-500 mt-0.5">
-                    {item.hospital_name ?? `${item.pickup_lat.toFixed(3)}, ${item.pickup_lng.toFixed(3)}`}
-                  </Text>
-                </View>
-                <Text className="text-[10px] font-semibold text-slate-400">
-                  {new Date(item.requested_at).toLocaleDateString()}
-                </Text>
-              </View>
-            ))
-          )}
-        </View>
       </ScrollView>
 
       {/* Ride-Hailing Style Incoming Dispatch Offer Popup */}

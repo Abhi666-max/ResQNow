@@ -1,9 +1,10 @@
-import { Camera, GeoJSONSource, Layer, Map } from '@maplibre/maplibre-react-native';
+import { type Href, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   Modal,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -11,7 +12,14 @@ import {
   TextInput,
   View,
 } from 'react-native';
+
+const MapLibre =
+  Platform.OS === 'web'
+    ? null
+    : (require('@maplibre/maplibre-react-native') as typeof import('@maplibre/maplibre-react-native'));
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { AdminHeader } from '@/components/admin/AdminHeader';
+import { AdminNavigation } from '@/components/admin/AdminNavigation';
 import { RoleHeaderBar } from '@/components/RoleHeaderBar';
 import { SimulatedBadge } from '@/components/SimulatedBadge';
 import {
@@ -42,11 +50,19 @@ type AdminTab =
   | 'audit';
 
 export default function AdminHomeScreen() {
+  const router = useRouter();
   const profile = useAuthStore((s) => s.profile);
   const user = useAuthStore((s) => s.user);
   const signOut = useAuthStore((s) => s.signOut);
 
   const [tab, setTab] = useState<AdminTab>('overview');
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [selectedMapEntity, setSelectedMapEntity] = useState<
+    | { kind: 'driver'; id: string }
+    | { kind: 'hospital'; id: string }
+    | { kind: 'patient'; id: string }
+    | null
+  >(null);
   const [signingOut, setSigningOut] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -116,6 +132,13 @@ export default function AdminHomeScreen() {
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'ambulances' },
+        () => {
+          void loadOverview();
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'hospitals' },
         () => {
           void loadOverview();
         }
@@ -209,8 +232,12 @@ export default function AdminHomeScreen() {
   const availableCount = ambulances.filter((a) => a.status === 'available').length;
   const onlineDriversCount = ambulances.filter((a) => a.driver_availability === 'online').length;
   const searchingCount = requests.filter((r) => r.status === 'requested').length;
+  const assignedCount = requests.filter((r) => r.status === 'assigned').length;
   const enRouteCount = requests.filter((r) => r.status === 'en_route').length;
+  const inTransitCount = requests.filter((r) => r.status === 'in_transit').length;
   const arrivedCount = requests.filter((r) => r.status === 'arrived').length;
+  const activeCount =
+    searchingCount + assignedCount + enRouteCount + arrivedCount + inTransitCount;
   const completedCount = requests.filter((r) => r.status === 'completed').length;
   const cancelledCount = requests.filter((r) => r.status === 'cancelled').length;
   const verifiedHospitalsCount = hospitals.filter(
@@ -269,50 +296,35 @@ export default function AdminHomeScreen() {
     return matchesCap && matchesQuery;
   });
 
+  const navItems = [
+    { key: 'overview' as const, label: 'Overview', icon: '⊞' },
+    { key: 'map' as const, label: 'Live Map', icon: '⌖' },
+    { key: 'fleet' as const, label: `Fleet (${ambulances.length})`, icon: '✚' },
+    { key: 'drivers' as const, label: `Drivers (${drivers.length})`, icon: '◎' },
+    { key: 'requests' as const, label: `Requests (${requests.length})`, icon: '⚡' },
+    { key: 'hospitals' as const, label: `Hospitals (${hospitals.length})`, icon: '🏥' },
+    { key: 'analytics' as const, label: 'Analytics', icon: '▥' },
+    { key: 'audit' as const, label: `Audit (${auditLogs.length})`, icon: '☰' },
+  ];
+
+  const activeNavLabel = navItems.find((n) => n.key === tab)?.label;
+
   return (
     <SafeAreaView className="flex-1 bg-bgPrimary">
-      <RoleHeaderBar
-        role="admin"
-        onSignOut={handleSignOut}
-        isSigningOut={signingOut}
+      <AdminHeader
+        adminName={profile?.full_name}
+        activeSectionLabel={activeNavLabel}
+        onOpenMenu={() => setDrawerOpen(true)}
+        onOpenProfile={() => router.push('/(admin)/profile' as Href)}
       />
 
-      {/* Segmented Navigation */}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        className="max-h-[52px] bg-bgSurface border-b border-slate-200 px-3"
-        contentContainerStyle={{ alignItems: 'center', gap: 8 }}
-      >
-        {(
-          [
-            { key: 'overview', label: 'Overview' },
-            { key: 'map', label: 'Live Map' },
-            { key: 'fleet', label: `Fleet (${ambulances.length})` },
-            { key: 'drivers', label: `Drivers (${drivers.length})` },
-            { key: 'requests', label: `Requests (${requests.length})` },
-            { key: 'hospitals', label: `Hospitals (${hospitals.length})` },
-            { key: 'analytics', label: 'Analytics' },
-            { key: 'audit', label: `Audit (${auditLogs.length})` },
-          ] as const
-        ).map((item) => (
-          <Pressable
-            key={item.key}
-            onPress={() => setTab(item.key)}
-            className={`px-3.5 py-2 rounded-full ${
-              tab === item.key ? 'bg-slate-900' : 'bg-slate-100'
-            }`}
-          >
-            <Text
-              className={`text-xs font-bold ${
-                tab === item.key ? 'text-white' : 'text-slate-700'
-              }`}
-            >
-              {item.label}
-            </Text>
-          </Pressable>
-        ))}
-      </ScrollView>
+      <AdminNavigation
+        visible={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        activeKey={tab}
+        onSelect={setTab}
+        items={navItems}
+      />
 
       <ScrollView
         contentContainerStyle={{ padding: 16, gap: 14 }}
@@ -336,141 +348,266 @@ export default function AdminHomeScreen() {
         ) : null}
 
         {tab === 'overview' ? (
-          <>
-            <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200">
-              <Text className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                Fleet Command
-              </Text>
-              <Text className="text-2xl font-bold text-slate-900 mt-1">
-                {profile?.full_name ?? 'ResQNow Admin'}
-              </Text>
+          <View className="gap-4">
+            <View className="px-1">
+              <Text className="text-xl font-extrabold text-slate-900">Overview</Text>
               <Text className="text-xs text-slate-500 mt-0.5">
-                {user?.email ?? 'Verified Administrator'}
+                Emergency operations at a glance
               </Text>
+            </View>
 
-              {loading ? (
-                <ActivityIndicator color="#0F172A" style={{ marginTop: 16 }} />
-              ) : (
-                <View className="flex-row flex-wrap gap-2.5 mt-4">
+            {loading ? (
+              <View className="bg-bgSurface rounded-3xl p-8 border border-slate-200 items-center">
+                <ActivityIndicator color="#0F172A" />
+              </View>
+            ) : (
+              <>
+                <View className="flex-row flex-wrap gap-3">
                   {[
-                    { label: 'Available Units', value: `${availableCount}/${ambulances.length}` },
+                    { label: 'Total Ambulances', value: String(ambulances.length) },
+                    { label: 'Available Units', value: String(availableCount) },
                     { label: 'Online Drivers', value: String(onlineDriversCount) },
-                    { label: 'Searching', value: String(searchingCount) },
-                    { label: 'En Route', value: String(enRouteCount) },
-                    { label: 'Arrived', value: String(arrivedCount) },
+                    { label: 'Active Requests', value: String(activeCount) },
                     { label: 'Completed', value: String(completedCount) },
                     { label: 'Cancelled', value: String(cancelledCount) },
-                    { label: 'Pending Offers', value: String(overview?.pendingOffersCount ?? 0) },
-                    { label: 'Verified Hospitals', value: `${verifiedHospitalsCount}/${hospitals.length}` },
-                  ].map((m) => (
+                    { label: 'Verified Hospitals', value: String(verifiedHospitalsCount) },
+                    {
+                      label: 'Pending Offers',
+                      value:
+                        overview?.pendingOffersCount !== undefined
+                          ? String(overview.pendingOffersCount)
+                          : '—',
+                    },
+                  ].map((kpi) => (
                     <View
-                      key={m.label}
-                      className="w-[31%] bg-slate-50 rounded-2xl p-3 border border-slate-200"
+                      key={kpi.label}
+                      className="w-[48%] bg-bgSurface rounded-2xl p-4 border border-slate-200"
                     >
-                      <Text className="text-[10px] font-semibold text-slate-500">{m.label}</Text>
-                      <Text className="text-lg font-bold text-slate-900 mt-0.5">{m.value}</Text>
+                      <Text className="text-[11px] font-semibold text-slate-500" numberOfLines={1}>
+                        {kpi.label}
+                      </Text>
+                      <Text className="text-2xl font-extrabold text-slate-900 mt-1">
+                        {kpi.value}
+                      </Text>
                     </View>
                   ))}
                 </View>
-              )}
+
+                <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200 gap-3">
+                  <Text className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                    Operational Status Summary
+                  </Text>
+                  <View className="flex-row flex-wrap gap-2">
+                    {[
+                      { label: 'Searching', count: searchingCount },
+                      { label: 'Assigned', count: assignedCount },
+                      { label: 'En Route', count: enRouteCount },
+                      { label: 'Arrived', count: arrivedCount },
+                      { label: 'In Transit', count: inTransitCount },
+                      { label: 'Completed', count: completedCount },
+                    ].map((st) => (
+                      <View
+                        key={st.label}
+                        className="w-[31%] rounded-xl bg-slate-50 border border-slate-200 px-3 py-2.5"
+                      >
+                        <Text className="text-[10px] font-semibold text-slate-500" numberOfLines={1}>
+                          {st.label}
+                        </Text>
+                        <Text className="text-base font-extrabold text-slate-900 mt-0.5">
+                          {st.count}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                </View>
+
+                <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200 gap-3">
+                  <View className="flex-row items-center justify-between">
+                    <Text className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                      Recent Emergency Activity
+                    </Text>
+                    <Pressable onPress={() => setTab('requests')}>
+                      <Text className="text-xs font-bold text-info">View Requests ›</Text>
+                    </Pressable>
+                  </View>
+                  {requests.length === 0 ? (
+                    <Text className="text-xs text-slate-500">No emergency requests recorded yet.</Text>
+                  ) : (
+                    requests.slice(0, 5).map((req) => (
+                      <View
+                        key={req.id}
+                        className="rounded-2xl bg-slate-50 border border-slate-200 p-3 flex-row items-center justify-between"
+                      >
+                        <View className="flex-1 pr-2">
+                          <Text className="text-xs font-bold text-slate-900 uppercase">
+                            {req.emergency_type} • {req.status.replace('_', ' ')}
+                          </Text>
+                          <Text className="text-[11px] text-slate-500 mt-0.5">
+                            {req.hospital_name ?? `Request ${req.id.slice(0, 8)}`}
+                          </Text>
+                        </View>
+                        <Text className="text-[10px] font-semibold text-slate-400">
+                          {new Date(req.requested_at).toLocaleTimeString([], {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </Text>
+                      </View>
+                    ))
+                  )}
+                </View>
+
+                <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200 gap-2.5">
+                  <Text className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                    Fleet & Hospital Summary
+                  </Text>
+                  <View className="flex-row justify-between py-1.5 border-b border-slate-100">
+                    <Text className="text-xs text-slate-600">Ambulance Availability</Text>
+                    <Pressable onPress={() => setTab('fleet')}>
+                      <Text className="text-xs font-bold text-info">
+                        {availableCount} / {ambulances.length} ›
+                      </Text>
+                    </Pressable>
+                  </View>
+                  <View className="flex-row justify-between py-1.5 border-b border-slate-100">
+                    <Text className="text-xs text-slate-600">Online Drivers</Text>
+                    <Pressable onPress={() => setTab('drivers')}>
+                      <Text className="text-xs font-bold text-info">
+                        {onlineDriversCount} / {drivers.length} ›
+                      </Text>
+                    </Pressable>
+                  </View>
+                  <View className="flex-row justify-between py-1.5">
+                    <Text className="text-xs text-slate-600">Verified Hospitals</Text>
+                    <Pressable onPress={() => setTab('hospitals')}>
+                      <Text className="text-xs font-bold text-info">
+                        {verifiedHospitalsCount} / {hospitals.length} ›
+                      </Text>
+                    </Pressable>
+                  </View>
+                </View>
+              </>
+            )}
+          </View>
+        ) : null}
+
+        {tab === 'fleet' ? (
+          <View className="gap-4">
+            <View className="flex-row flex-wrap gap-3">
+              {[
+                { label: 'Total Units', value: String(ambulances.length) },
+                { label: 'Available', value: String(availableCount) },
+                {
+                  label: 'On Trip / Busy',
+                  value: String(
+                    ambulances.filter((a) =>
+                      ['assigned', 'en_route', 'arrived', 'in_transit'].includes(a.status)
+                    ).length
+                  ),
+                },
+                {
+                  label: 'Offline',
+                  value: String(
+                    ambulances.filter((a) => a.driver_availability !== 'online').length
+                  ),
+                },
+              ].map((stat) => (
+                <View
+                  key={stat.label}
+                  className="w-[48%] bg-bgSurface rounded-2xl p-4 border border-slate-200"
+                >
+                  <Text className="text-[11px] font-semibold text-slate-500">{stat.label}</Text>
+                  <Text className="text-2xl font-extrabold text-slate-900 mt-1">
+                    {stat.value}
+                  </Text>
+                </View>
+              ))}
             </View>
 
             <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200 gap-3">
               <View className="flex-row items-center justify-between">
                 <Text className="text-base font-bold text-slate-900">
-                  Simulation Controls
+                  Ambulance Directory ({filteredAmbulances.length})
                 </Text>
-                <SimulatedBadge label="DEMO" />
-              </View>
-              <Pressable
-                onPress={handleSeedFleet}
-                disabled={seeding}
-                className="min-h-[46px] rounded-2xl bg-info items-center justify-center"
-              >
-                {seeding ? (
-                  <ActivityIndicator color="#FFFFFF" />
-                ) : (
-                  <Text className="text-xs font-bold text-white">
-                    Seed / Refresh Simulated Fleet
-                  </Text>
-                )}
-              </Pressable>
-            </View>
-          </>
-        ) : null}
-
-        {tab === 'fleet' ? (
-          <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200 gap-3">
-            <View className="flex-row items-center justify-between">
-              <Text className="text-base font-bold text-slate-900">
-                Ambulance Fleet ({filteredAmbulances.length})
-              </Text>
-              <Pressable
-                onPress={() => setAmbModalOpen(true)}
-                className="px-3 py-1.5 rounded-xl bg-slate-900"
-              >
-                <Text className="text-xs font-bold text-white">+ Add Unit</Text>
-              </Pressable>
-            </View>
-            <TextInput
-              value={fleetSearch}
-              onChangeText={setFleetSearch}
-              placeholder="Search vehicle or driver..."
-              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900"
-            />
-            <View className="flex-row flex-wrap gap-1.5">
-              {['ALL', 'ALS', 'BLS', 'ICU', 'Maternity'].map((t) => (
                 <Pressable
-                  key={t}
-                  onPress={() => setFleetTypeFilter(t)}
-                  className={`px-2.5 py-1 rounded-full ${
-                    fleetTypeFilter === t ? 'bg-slate-900' : 'bg-slate-100'
-                  }`}
+                  onPress={() => setAmbModalOpen(true)}
+                  className="px-3 py-1.5 rounded-xl bg-slate-900"
                 >
-                  <Text
-                    className={`text-[10px] font-bold ${
-                      fleetTypeFilter === t ? 'text-white' : 'text-slate-700'
+                  <Text className="text-xs font-bold text-white">+ Add Unit</Text>
+                </Pressable>
+              </View>
+              <TextInput
+                value={fleetSearch}
+                onChangeText={setFleetSearch}
+                placeholder="Search vehicle or driver..."
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900"
+              />
+              <View className="flex-row flex-wrap gap-1.5">
+                {['ALL', 'ALS', 'BLS', 'ICU', 'Maternity'].map((t) => (
+                  <Pressable
+                    key={t}
+                    onPress={() => setFleetTypeFilter(t)}
+                    className={`px-2.5 py-1 rounded-full ${
+                      fleetTypeFilter === t ? 'bg-slate-900' : 'bg-slate-100'
                     }`}
                   >
-                    {t}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-            {filteredAmbulances.length === 0 ? (
-              <Text className="text-xs text-slate-500">No matching ambulances.</Text>
-            ) : (
-              filteredAmbulances.map((amb) => (
-                <View
-                  key={amb.id}
-                  className="rounded-2xl bg-slate-50 border border-slate-200 p-3 flex-row items-center justify-between"
-                >
-                  <View className="flex-1 pr-2">
-                    <Text className="text-sm font-bold text-slate-900">
-                      {amb.vehicle_number} ({amb.vehicle_type})
-                    </Text>
-                    <Text className="text-xs text-slate-600 mt-0.5">
-                      {amb.driver_name} • {amb.status} • {amb.driver_availability}
-                    </Text>
-                    <Text className="text-[10px] text-slate-400 mt-0.5">
-                      {amb.lat.toFixed(4)}, {amb.lng.toFixed(4)}
-                    </Text>
-                  </View>
-                  <View className="items-end gap-1.5">
-                    {amb.is_simulated ? <SimulatedBadge label="SIM" /> : null}
-                    <Pressable
-                      onPress={() => setAssignAmbId(amb.id)}
-                      className="px-2.5 py-1 rounded-lg border bg-blue-50 border-blue-200"
+                    <Text
+                      className={`text-[10px] font-bold ${
+                        fleetTypeFilter === t ? 'text-white' : 'text-slate-700'
+                      }`}
                     >
-                      <Text className="text-[10px] font-bold text-info">Assign</Text>
-                    </Pressable>
-                    <Pressable
-                      onPress={() =>
-                        void toggleAmbulanceActive(amb.id, !amb.is_active).then(() =>
-                          loadOverview(true)
-                        )
-                      }
-                      className={`px-2.5 py-1 rounded-lg border ${
+                      {t}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+              {filteredAmbulances.length === 0 ? (
+                <Text className="text-xs text-slate-500">No matching ambulances.</Text>
+              ) : (
+                filteredAmbulances.map((amb) => (
+                  <View
+                    key={amb.id}
+                    className="rounded-2xl bg-slate-50 border border-slate-200 p-3 flex-row items-center justify-between"
+                  >
+                    <View className="flex-1 pr-2">
+                      <Text className="text-sm font-bold text-slate-900">
+                        {amb.vehicle_number} ({amb.vehicle_type})
+                      </Text>
+                      <Text className="text-xs text-slate-600 mt-0.5">
+                        {amb.driver_name} • {amb.status} • {amb.driver_availability}
+                      </Text>
+                      <Text className="text-[10px] text-slate-400 mt-0.5">
+                        {amb.lat.toFixed(4)}, {amb.lng.toFixed(4)} •{' '}
+                        {amb.last_location_at
+                          ? new Date(amb.last_location_at).toLocaleTimeString()
+                          : 'No GPS timestamp'}
+                      </Text>
+                    </View>
+                    <View className="items-end gap-1.5">
+                      <Pressable
+                        onPress={() => setAssignAmbId(amb.id)}
+                        className="px-2.5 py-1 rounded-lg border bg-blue-50 border-blue-200"
+                      >
+                        <Text className="text-[10px] font-bold text-info">Assign</Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() =>
+                          Alert.alert(
+                            amb.is_active ? 'Deactivate Unit' : 'Activate Unit',
+                            `Confirm ${amb.is_active ? 'deactivating' : 'activating'} ${amb.vehicle_number}?`,
+                            [
+                              { text: 'Cancel', style: 'cancel' },
+                              {
+                                text: 'Confirm',
+                                onPress: () =>
+                                  void toggleAmbulanceActive(amb.id, !amb.is_active).then(() =>
+                                    loadOverview(true)
+                                  ),
+                              },
+                            ]
+                          )
+                        }
+                        className={`px-2.5 py-1 rounded-lg border ${
                         amb.is_active
                           ? 'bg-emerald-50 border-emerald-200'
                           : 'bg-slate-200 border-slate-300'
@@ -484,118 +621,192 @@ export default function AdminHomeScreen() {
                 </View>
               ))
             )}
+            </View>
           </View>
         ) : null}
 
         {tab === 'drivers' ? (
-          <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200 gap-3">
-            <View className="flex-row items-center justify-between">
-              <Text className="text-base font-bold text-slate-900">
-                Registered Drivers ({filteredDrivers.length})
-              </Text>
-              <Pressable
-                onPress={() => setDrvModalOpen(true)}
-                className="px-3 py-1.5 rounded-xl bg-slate-900"
-              >
-                <Text className="text-xs font-bold text-white">+ Provision</Text>
-              </Pressable>
+          <View className="gap-4">
+            <View className="flex-row flex-wrap gap-3">
+              {[
+                { label: 'Total Drivers', value: String(drivers.length) },
+                { label: 'Online', value: String(onlineDriversCount) },
+                {
+                  label: 'Offline',
+                  value: String(Math.max(0, drivers.length - onlineDriversCount)),
+                },
+                {
+                  label: 'Unassigned',
+                  value: String(
+                    drivers.filter((d) => !ambulances.some((a) => a.driver_id === d.id)).length
+                  ),
+                },
+              ].map((stat) => (
+                <View
+                  key={stat.label}
+                  className="w-[48%] bg-bgSurface rounded-2xl p-4 border border-slate-200"
+                >
+                  <Text className="text-[11px] font-semibold text-slate-500">{stat.label}</Text>
+                  <Text className="text-2xl font-extrabold text-slate-900 mt-1">
+                    {stat.value}
+                  </Text>
+                </View>
+              ))}
             </View>
-            <TextInput
-              value={driverSearch}
-              onChangeText={setDriverSearch}
-              placeholder="Search driver name or phone..."
-              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900"
-            />
-            {filteredDrivers.length === 0 ? (
-              <Text className="text-xs text-slate-500">
-                No driver accounts provisioned yet. Provision via Supabase Auth + SQL Editor.
-              </Text>
-            ) : (
-              filteredDrivers.map((drv) => {
-                const linked = ambulances.find((a) => a.driver_id === drv.id);
-                return (
-                  <View
-                    key={drv.id}
-                    className="rounded-2xl bg-slate-50 border border-slate-200 p-3"
-                  >
-                    <Text className="text-xs font-bold text-slate-900">
-                      {drv.full_name} {drv.phone ? `• ${drv.phone}` : ''}
-                    </Text>
-                    <Text className="text-[11px] text-slate-600 mt-0.5">
-                      {linked
-                        ? `${linked.vehicle_number} (${linked.vehicle_type}) • ${linked.driver_availability} • ${linked.status}`
-                        : 'No ambulance linked'}
-                    </Text>
-                  </View>
-                );
-              })
-            )}
+
+            <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200 gap-3">
+              <View className="flex-row items-center justify-between">
+                <Text className="text-base font-bold text-slate-900">
+                  Driver Directory ({filteredDrivers.length})
+                </Text>
+                <Pressable
+                  onPress={() => setDrvModalOpen(true)}
+                  className="px-3 py-1.5 rounded-xl bg-slate-900"
+                >
+                  <Text className="text-xs font-bold text-white">+ Provision</Text>
+                </Pressable>
+              </View>
+              <TextInput
+                value={driverSearch}
+                onChangeText={setDriverSearch}
+                placeholder="Search driver name or phone..."
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900"
+              />
+              {filteredDrivers.length === 0 ? (
+                <Text className="text-xs text-slate-500">
+                  No driver accounts found.
+                </Text>
+              ) : (
+                filteredDrivers.map((drv) => {
+                  const linked = ambulances.find((a) => a.driver_id === drv.id);
+                  return (
+                    <View
+                      key={drv.id}
+                      className="rounded-2xl bg-slate-50 border border-slate-200 p-3 flex-row items-center justify-between"
+                    >
+                      <View className="flex-1 pr-2">
+                        <Text className="text-xs font-bold text-slate-900">
+                          {drv.full_name} {drv.phone ? `• ${drv.phone}` : ''}
+                        </Text>
+                        <Text className="text-[11px] text-slate-600 mt-0.5">
+                          {linked
+                            ? `${linked.vehicle_number} (${linked.vehicle_type}) • ${linked.driver_availability} • ${linked.status}`
+                            : 'No ambulance linked'}
+                        </Text>
+                        {linked?.last_location_at ? (
+                          <Text className="text-[10px] text-slate-400 mt-0.5">
+                            Last GPS: {new Date(linked.last_location_at).toLocaleTimeString()}
+                          </Text>
+                        ) : null}
+                      </View>
+                      {linked ? (
+                        <Pressable
+                          onPress={() => setAssignAmbId(linked.id)}
+                          className="px-2.5 py-1 rounded-lg border bg-blue-50 border-blue-200"
+                        >
+                          <Text className="text-[10px] font-bold text-info">Manage</Text>
+                        </Pressable>
+                      ) : null}
+                    </View>
+                  );
+                })
+              )}
+            </View>
           </View>
         ) : null}
 
         {tab === 'requests' ? (
-          <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200 gap-3">
-            <View className="flex-row items-center justify-between">
-              <Text className="text-base font-bold text-slate-900">
-                Requests ({filteredRequests.length})
-              </Text>
-              <View className="flex-row gap-1.5">
-                {(['all', 'active', 'closed'] as const).map((f) => (
-                  <Pressable
-                    key={f}
-                    onPress={() => setRequestFilter(f)}
-                    className={`px-2.5 py-1 rounded-full ${
-                      requestFilter === f ? 'bg-slate-900' : 'bg-slate-100'
-                    }`}
-                  >
-                    <Text
-                      className={`text-[10px] font-bold uppercase ${
-                        requestFilter === f ? 'text-white' : 'text-slate-600'
+          <View className="gap-4">
+            <View className="flex-row flex-wrap gap-2">
+              {[
+                { label: 'Total', value: requests.length },
+                { label: 'Requested', value: searchingCount },
+                { label: 'Assigned', value: assignedCount },
+                { label: 'En Route', value: enRouteCount },
+                { label: 'Arrived', value: arrivedCount },
+                { label: 'In Transit', value: inTransitCount },
+                { label: 'Completed', value: completedCount },
+                { label: 'Cancelled', value: cancelledCount },
+              ].map((stat) => (
+                <View
+                  key={stat.label}
+                  className="w-[23%] bg-bgSurface rounded-2xl p-2.5 border border-slate-200"
+                >
+                  <Text className="text-[10px] font-semibold text-slate-500" numberOfLines={1}>
+                    {stat.label}
+                  </Text>
+                  <Text className="text-base font-extrabold text-slate-900 mt-0.5">
+                    {stat.value}
+                  </Text>
+                </View>
+              ))}
+            </View>
+
+            <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200 gap-3">
+              <View className="flex-row items-center justify-between">
+                <Text className="text-base font-bold text-slate-900">
+                  Requests ({filteredRequests.length})
+                </Text>
+                <View className="flex-row gap-1.5">
+                  {(['all', 'active', 'closed'] as const).map((f) => (
+                    <Pressable
+                      key={f}
+                      onPress={() => setRequestFilter(f)}
+                      className={`px-2.5 py-1 rounded-full ${
+                        requestFilter === f ? 'bg-slate-900' : 'bg-slate-100'
                       }`}
                     >
-                      {f}
-                    </Text>
-                  </Pressable>
-                ))}
-              </View>
-            </View>
-            <TextInput
-              value={requestSearch}
-              onChangeText={setRequestSearch}
-              placeholder="Search ID, emergency type, or hospital..."
-              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900"
-            />
-            {filteredRequests.length === 0 ? (
-              <Text className="text-xs text-slate-500">No matching requests.</Text>
-            ) : (
-              filteredRequests.map((req) => (
-                <View
-                  key={req.id}
-                  className="rounded-2xl bg-slate-50 border border-slate-200 p-3 flex-row items-center justify-between"
-                >
-                  <View className="flex-1 pr-2">
-                    <Text className="text-xs font-bold text-slate-900 uppercase">
-                      {req.emergency_type} • {req.status.replace('_', ' ')}
-                    </Text>
-                    <Text className="text-[11px] text-slate-500 mt-0.5">
-                      {req.hospital_name ?? `${req.pickup_lat.toFixed(4)}, ${req.pickup_lng.toFixed(4)}`}
-                    </Text>
-                    <Text className="text-[10px] text-slate-400 mt-0.5">
-                      {new Date(req.requested_at).toLocaleString()}
-                    </Text>
-                  </View>
-                  <View className="flex-row items-center gap-2">
-                    {['requested', 'assigned', 'en_route'].includes(req.status) ? (
-                      <Pressable
-                        onPress={() => handleCancelRequest(req.id)}
-                        className="px-2.5 py-1 rounded-lg bg-rose-100 border border-rose-200"
+                      <Text
+                        className={`text-[10px] font-bold uppercase ${
+                          requestFilter === f ? 'text-white' : 'text-slate-600'
+                        }`}
                       >
-                        <Text className="text-[10px] font-bold text-emergencyDark">Cancel</Text>
-                      </Pressable>
-                    ) : null}
-                    {['requested', 'no_ambulance'].includes(req.status) ? (
-                      <Pressable
-                        onPress={() =>
+                        {f}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </View>
+              <TextInput
+                value={requestSearch}
+                onChangeText={setRequestSearch}
+                placeholder="Search ID, emergency type, or hospital..."
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900"
+              />
+              {filteredRequests.length === 0 ? (
+                <Text className="text-xs text-slate-500">No matching requests.</Text>
+              ) : (
+                filteredRequests.map((req) => {
+                  const amb = ambulances.find((a) => a.id === req.ambulance_id);
+                  return (
+                    <View
+                      key={req.id}
+                      className="rounded-2xl bg-slate-50 border border-slate-200 p-3 flex-row items-center justify-between"
+                    >
+                      <View className="flex-1 pr-2">
+                        <Text className="text-xs font-bold text-slate-900 uppercase">
+                          #{req.id.slice(0, 8)} • {req.emergency_type} • {req.status.replace('_', ' ')}
+                        </Text>
+                        <Text className="text-[11px] text-slate-600 mt-0.5">
+                          {amb ? `${amb.vehicle_number} (${amb.driver_name})` : 'Unassigned'} •{' '}
+                          {req.hospital_name ?? `${req.pickup_lat.toFixed(4)}, ${req.pickup_lng.toFixed(4)}`}
+                        </Text>
+                        <Text className="text-[10px] text-slate-400 mt-0.5">
+                          {new Date(req.requested_at).toLocaleString()}
+                        </Text>
+                      </View>
+                      <View className="flex-row items-center gap-2">
+                        {['requested', 'assigned', 'en_route'].includes(req.status) ? (
+                          <Pressable
+                            onPress={() => handleCancelRequest(req.id)}
+                            className="px-2.5 py-1 rounded-lg bg-rose-100 border border-rose-200"
+                          >
+                            <Text className="text-[10px] font-bold text-emergencyDark">Cancel</Text>
+                          </Pressable>
+                        ) : null}
+                        {['requested', 'no_ambulance'].includes(req.status) ? (
+                          <Pressable
+                            onPress={() =>
                           void adminRetryDispatch(req.id)
                             .then(() => {
                               setActionMsg('Dispatch retried.');
@@ -610,62 +821,417 @@ export default function AdminHomeScreen() {
                         <Text className="text-[10px] font-bold text-info">Retry</Text>
                       </Pressable>
                     ) : null}
-                    {req.is_simulated ? <SimulatedBadge label="SIM" /> : null}
                   </View>
                 </View>
-              ))
-            )}
+                  );
+                })
+              )}
+            </View>
           </View>
         ) : null}
 
         {tab === 'map' ? (
-          <View className="bg-bgSurface rounded-3xl overflow-hidden border border-slate-200 h-[420px]">
-            <Map
-              style={{ flex: 1 }}
-              mapStyle="https://tiles.openfreemap.org/styles/liberty"
-            >
-              <Camera
-                initialViewState={{
-                  center: [
-                    ambulances[0]?.lng ?? 73.9329,
-                    ambulances[0]?.lat ?? 18.4555,
-                  ],
-                  zoom: 12,
-                }}
-              />
-              <GeoJSONSource id="admin-fleet-source" data={fleetGeoJson}>
-                <Layer
-                  id="admin-fleet-layer"
-                  type="circle"
-                  paint={{
-                    'circle-radius': 9,
-                    'circle-color': '#E11D48',
-                    'circle-stroke-width': 2,
-                    'circle-stroke-color': '#FFFFFF',
-                  }}
-                />
-              </GeoJSONSource>
-            </Map>
+          <View className="gap-4">
+            <View className="flex-row items-center justify-between px-1">
+              <View>
+                <Text className="text-lg font-extrabold text-slate-900">
+                  Live Operations Map
+                </Text>
+                <Text className="text-xs text-slate-500">
+                  Real-time fleet, hospital, and active pickup positions
+                </Text>
+              </View>
+              <Pressable
+                onPress={() => void loadOverview(true)}
+                disabled={refreshing}
+                className="px-3.5 py-2 rounded-xl bg-slate-900"
+              >
+                <Text className="text-xs font-bold text-white">
+                  {refreshing ? 'Refreshing...' : 'Refresh'}
+                </Text>
+              </Pressable>
+            </View>
+
+            <View className="bg-bgSurface rounded-3xl overflow-hidden border border-slate-200 h-[360px]">
+              {(() => {
+                const validAmb = ambulances.filter(
+                  (a) => typeof a.lat === 'number' && typeof a.lng === 'number'
+                );
+                const validHosp = hospitals.filter(
+                  (h) => typeof h.lat === 'number' && typeof h.lng === 'number'
+                );
+                const validReq = requests.filter(
+                  (r) =>
+                    ['requested', 'assigned', 'en_route', 'arrived', 'in_transit'].includes(
+                      r.status
+                    ) &&
+                    typeof r.pickup_lat === 'number' &&
+                    typeof r.pickup_lng === 'number'
+                );
+                const allLngs = [
+                  ...validAmb.map((a) => a.lng),
+                  ...validHosp.map((h) => h.lng),
+                  ...validReq.map((r) => r.pickup_lng),
+                ];
+                const allLats = [
+                  ...validAmb.map((a) => a.lat),
+                  ...validHosp.map((h) => h.lat),
+                  ...validReq.map((r) => r.pickup_lat),
+                ];
+                if (allLngs.length === 0 || allLats.length === 0) {
+                  return (
+                    <View className="flex-1 items-center justify-center p-6">
+                      <Text className="text-xs font-semibold text-slate-500 text-center">
+                        No valid GPS coordinates available to display on the map.
+                      </Text>
+                    </View>
+                  );
+                }
+                const minLng = Math.min(...allLngs);
+                const maxLng = Math.max(...allLngs);
+                const minLat = Math.min(...allLats);
+                const maxLat = Math.max(...allLats);
+                const centerLng = (minLng + maxLng) / 2;
+                const centerLat = (minLat + maxLat) / 2;
+                const hasMultiple = allLngs.length > 1 && (maxLng > minLng || maxLat > minLat);
+                if (Platform.OS === 'web' || !MapLibre) {
+                  return (
+                    <View className="flex-1 items-center justify-center p-6 gap-2 bg-slate-50">
+                      <Text className="text-sm font-bold text-slate-900">
+                        Live Operations Coordinates (Web)
+                      </Text>
+                      <Text className="text-xs text-slate-600 text-center">
+                        {validAmb.length} ambulances • {validHosp.length} hospitals • {validReq.length} active pickups
+                      </Text>
+                      <Text className="text-[11px] text-slate-500 text-center">
+                        Select any driver below to inspect live coordinates and freshness.
+                      </Text>
+                    </View>
+                  );
+                }
+                const { Map, Camera, GeoJSONSource, Layer } = MapLibre;
+                return (
+                  <Map
+                    style={{ flex: 1 }}
+                    mapStyle="https://tiles.openfreemap.org/styles/liberty"
+                  >
+                    <Camera
+                      initialViewState={
+                        hasMultiple
+                          ? {
+                              bounds: [minLng, minLat, maxLng, maxLat],
+                              padding: { top: 48, right: 48, bottom: 48, left: 48 },
+                            }
+                          : {
+                              center: [centerLng, centerLat],
+                              zoom: 14,
+                            }
+                      }
+                    />
+                    <GeoJSONSource
+                      id="admin-fleet-source"
+                      data={fleetGeoJson}
+                      onPress={(e: { nativeEvent?: unknown }) => {
+                        const ne = e.nativeEvent as unknown as {
+                          features?: Array<{ properties?: { id?: string } }>;
+                        };
+                        const id = ne?.features?.[0]?.properties?.id;
+                        if (id) setSelectedMapEntity({ kind: 'driver', id });
+                      }}
+                    >
+                      <Layer
+                        id="admin-fleet-layer"
+                        type="circle"
+                        paint={{
+                          'circle-radius': 9,
+                          'circle-color': '#E11D48',
+                          'circle-stroke-width': 2.5,
+                          'circle-stroke-color': '#FFFFFF',
+                        }}
+                      />
+                    </GeoJSONSource>
+
+                    <GeoJSONSource
+                      id="admin-hospitals-source"
+                      onPress={(e: { nativeEvent?: unknown }) => {
+                        const ne = e.nativeEvent as unknown as {
+                          features?: Array<{ properties?: { id?: string } }>;
+                        };
+                        const id = ne?.features?.[0]?.properties?.id;
+                        if (id) setSelectedMapEntity({ kind: 'hospital', id });
+                      }}
+                      data={{
+                        type: 'FeatureCollection',
+                        features: validHosp.map((h) => ({
+                          type: 'Feature',
+                          properties: { id: h.id, name: h.name },
+                          geometry: { type: 'Point', coordinates: [h.lng, h.lat] },
+                        })),
+                      }}
+                    >
+                      <Layer
+                        id="admin-hospitals-layer"
+                        type="circle"
+                        paint={{
+                          'circle-radius': 8,
+                          'circle-color': '#2563EB',
+                          'circle-stroke-width': 2.5,
+                          'circle-stroke-color': '#FFFFFF',
+                        }}
+                      />
+                    </GeoJSONSource>
+
+                    <GeoJSONSource
+                      id="admin-pickups-source"
+                      onPress={(e: { nativeEvent?: unknown }) => {
+                        const ne = e.nativeEvent as unknown as {
+                          features?: Array<{ properties?: { id?: string } }>;
+                        };
+                        const id = ne?.features?.[0]?.properties?.id;
+                        if (id) setSelectedMapEntity({ kind: 'patient', id });
+                      }}
+                      data={{
+                        type: 'FeatureCollection',
+                        features: validReq.map((r) => ({
+                          type: 'Feature',
+                          properties: { id: r.id, status: r.status },
+                          geometry: {
+                            type: 'Point',
+                            coordinates: [r.pickup_lng, r.pickup_lat],
+                          },
+                        })),
+                      }}
+                    >
+                      <Layer
+                        id="admin-pickups-layer"
+                        type="circle"
+                        paint={{
+                          'circle-radius': 8,
+                          'circle-color': '#16A34A',
+                          'circle-stroke-width': 2.5,
+                          'circle-stroke-color': '#FFFFFF',
+                        }}
+                      />
+                    </GeoJSONSource>
+                  </Map>
+                );
+              })()}
+            </View>
+
+            {selectedMapEntity ? (
+              <View className="bg-bgSurface rounded-3xl p-4 border border-slate-200 gap-2">
+                <View className="flex-row items-center justify-between">
+                  <Text className="text-xs font-bold uppercase tracking-wider text-info">
+                    {selectedMapEntity.kind === 'driver'
+                      ? 'Ambulance & Driver'
+                      : selectedMapEntity.kind === 'hospital'
+                        ? 'Hospital Details'
+                        : 'Active Pickup Request'}
+                  </Text>
+                  <Pressable onPress={() => setSelectedMapEntity(null)}>
+                    <Text className="text-xs font-bold text-slate-500">✕ Close</Text>
+                  </Pressable>
+                </View>
+
+                {selectedMapEntity.kind === 'driver' ? (() => {
+                  const amb = ambulances.find((a) => a.id === selectedMapEntity.id);
+                  if (!amb) return <Text className="text-xs text-slate-500">Record unavailable.</Text>;
+                  const ageMs = amb.last_location_at
+                    ? Date.now() - new Date(amb.last_location_at).getTime()
+                    : Infinity;
+                  const freshness =
+                    amb.driver_availability !== 'online'
+                      ? 'Offline'
+                      : ageMs <= 60_000
+                        ? 'Live'
+                        : 'Stale';
+                  return (
+                    <View className="gap-1">
+                      <Text className="text-sm font-extrabold text-slate-900">
+                        {amb.vehicle_number} • {amb.driver_name}
+                      </Text>
+                      <Text className="text-xs text-slate-600">
+                        Availability: {amb.driver_availability} • Freshness: {freshness}
+                      </Text>
+                      <Text className="text-[11px] text-slate-500">
+                        Last update:{' '}
+                        {amb.last_location_at
+                          ? new Date(amb.last_location_at).toLocaleTimeString()
+                          : 'Unavailable'}
+                      </Text>
+                    </View>
+                  );
+                })() : selectedMapEntity.kind === 'hospital' ? (() => {
+                  const hosp = hospitals.find((h) => h.id === selectedMapEntity.id);
+                  if (!hosp) return <Text className="text-xs text-slate-500">Record unavailable.</Text>;
+                  return (
+                    <View className="gap-1">
+                      <Text className="text-sm font-extrabold text-slate-900">{hosp.name}</Text>
+                      <Text className="text-xs text-slate-600">
+                        Verification: {hosp.verification_status}
+                      </Text>
+                      <Text className="text-[11px] text-slate-500">
+                        Capabilities: {hosp.capabilities.join(', ') || 'None listed'}
+                      </Text>
+                    </View>
+                  );
+                })() : (() => {
+                  const req = requests.find((r) => r.id === selectedMapEntity.id);
+                  if (!req) return <Text className="text-xs text-slate-500">Record unavailable.</Text>;
+                  return (
+                    <View className="gap-1">
+                      <Text className="text-sm font-extrabold text-slate-900 uppercase">
+                        {req.emergency_type} • {req.status.replace('_', ' ')}
+                      </Text>
+                      <Text className="text-xs text-slate-600">
+                        Ref: {req.id.slice(0, 8)}
+                      </Text>
+                      <Text className="text-[11px] text-slate-500">
+                        Pickup: {req.pickup_lat.toFixed(4)}, {req.pickup_lng.toFixed(4)}
+                      </Text>
+                    </View>
+                  );
+                })()}
+              </View>
+            ) : null}
+
+            <View className="flex-row items-center justify-around bg-bgSurface rounded-2xl py-2.5 px-3 border border-slate-200">
+              <View className="flex-row items-center gap-1.5">
+                <View className="w-3 h-3 rounded-full bg-emergency" />
+                <Text className="text-[11px] font-semibold text-slate-700">
+                  Drivers ({ambulances.length})
+                </Text>
+              </View>
+              <View className="flex-row items-center gap-1.5">
+                <View className="w-3 h-3 rounded-full bg-info" />
+                <Text className="text-[11px] font-semibold text-slate-700">
+                  Hospitals ({hospitals.length})
+                </Text>
+              </View>
+              <View className="flex-row items-center gap-1.5">
+                <View className="w-3 h-3 rounded-full bg-emerald-600" />
+                <Text className="text-[11px] font-semibold text-slate-700">
+                  Active Pickups ({activeCount})
+                </Text>
+              </View>
+            </View>
+
+            <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200 gap-2.5">
+              <Text className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                Driver Location Freshness
+              </Text>
+              {ambulances.length === 0 ? (
+                <Text className="text-xs text-slate-500">No ambulances registered.</Text>
+              ) : (
+                ambulances.map((amb) => {
+                  const hasCoords = typeof amb.lat === 'number' && typeof amb.lng === 'number';
+                  const ageMs = amb.last_location_at
+                    ? Date.now() - new Date(amb.last_location_at).getTime()
+                    : Infinity;
+                  const freshness =
+                    amb.driver_availability !== 'online'
+                      ? 'Offline'
+                      : !hasCoords
+                        ? 'Location unavailable'
+                        : ageMs <= 60_000
+                          ? 'Live'
+                          : 'Stale';
+                  return (
+                    <Pressable
+                      key={amb.id}
+                      onPress={() => setSelectedMapEntity({ kind: 'driver', id: amb.id })}
+                      className="rounded-2xl bg-slate-50 border border-slate-200 p-3 flex-row items-center justify-between active:bg-slate-100"
+                    >
+                      <View className="flex-1 pr-2">
+                        <Text className="text-xs font-bold text-slate-900">
+                          {amb.vehicle_number} • {amb.driver_name}
+                        </Text>
+                        <Text className="text-[11px] text-slate-500 mt-0.5">
+                          {hasCoords
+                            ? `${amb.lat.toFixed(4)}, ${amb.lng.toFixed(4)}`
+                            : 'Location unavailable'}
+                        </Text>
+                      </View>
+                      <Text
+                        className={`text-[11px] font-bold ${
+                          freshness === 'Live'
+                            ? 'text-emerald-700'
+                            : freshness === 'Stale'
+                              ? 'text-amber-600'
+                              : 'text-slate-500'
+                        }`}
+                      >
+                        {freshness}
+                      </Text>
+                    </Pressable>
+                  );
+                })
+              )}
+            </View>
           </View>
         ) : null}
 
         {tab === 'analytics' ? (
-          <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200 gap-3">
-            <Text className="text-base font-bold text-slate-900">
-              Operations Analytics
-            </Text>
-            {(['general', 'cardiac', 'trauma', 'maternity'] as const).map((cat) => {
-              const count = requests.filter((r) => r.emergency_type === cat).length;
-              return (
+          <View className="gap-4">
+            <View className="flex-row flex-wrap gap-3">
+              {[
+                { label: 'Total Requests', value: String(requests.length) },
+                { label: 'Completed', value: String(completedCount) },
+                { label: 'Cancelled', value: String(cancelledCount) },
+                { label: 'Active Now', value: String(activeCount) },
+              ].map((stat) => (
                 <View
-                  key={cat}
-                  className="flex-row items-center justify-between py-2 border-b border-slate-100"
+                  key={stat.label}
+                  className="w-[48%] bg-bgSurface rounded-2xl p-4 border border-slate-200"
                 >
-                  <Text className="text-xs font-semibold uppercase text-slate-700">{cat}</Text>
-                  <Text className="text-sm font-bold text-slate-900">{count} requests</Text>
+                  <Text className="text-[11px] font-semibold text-slate-500">{stat.label}</Text>
+                  <Text className="text-2xl font-extrabold text-slate-900 mt-1">
+                    {stat.value}
+                  </Text>
                 </View>
-              );
-            })}
+              ))}
+            </View>
+
+            <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200 gap-3">
+              <Text className="text-base font-bold text-slate-900">
+                Requests by Emergency Type
+              </Text>
+              {(['general', 'cardiac', 'trauma', 'maternity'] as const).map((cat) => {
+                const count = requests.filter((r) => r.emergency_type === cat).length;
+                return (
+                  <View
+                    key={cat}
+                    className="flex-row items-center justify-between py-2 border-b border-slate-100"
+                  >
+                    <Text className="text-xs font-semibold uppercase text-slate-700">{cat}</Text>
+                    <Text className="text-sm font-bold text-slate-900">{count} requests</Text>
+                  </View>
+                );
+              })}
+            </View>
+
+            <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200 gap-3">
+              <Text className="text-base font-bold text-slate-900">
+                Status Distribution
+              </Text>
+              {[
+                { label: 'Requested', count: searchingCount },
+                { label: 'Assigned', count: assignedCount },
+                { label: 'En Route', count: enRouteCount },
+                { label: 'Arrived', count: arrivedCount },
+                { label: 'In Transit', count: inTransitCount },
+                { label: 'Completed', count: completedCount },
+                { label: 'Cancelled', count: cancelledCount },
+              ].map((row) => (
+                <View
+                  key={row.label}
+                  className="flex-row items-center justify-between py-1.5 border-b border-slate-100"
+                >
+                  <Text className="text-xs font-medium text-slate-600">{row.label}</Text>
+                  <Text className="text-xs font-bold text-slate-900">{row.count}</Text>
+                </View>
+              ))}
+            </View>
           </View>
         ) : null}
 
@@ -674,18 +1240,25 @@ export default function AdminHomeScreen() {
             <Text className="text-base font-bold text-slate-900">
               Admin Audit Logs ({auditLogs.length})
             </Text>
+            <Text className="text-[11px] text-slate-500">
+              Read-only record of authorized administrative actions
+            </Text>
             {auditLogs.length === 0 ? (
-              <Text className="text-xs text-slate-500">No audit entries yet.</Text>
+              <Text className="text-xs text-slate-500 mt-1">No audit entries yet.</Text>
             ) : (
               auditLogs.map((log) => (
                 <View
                   key={log.id}
-                  className="rounded-2xl bg-slate-50 border border-slate-200 p-3"
+                  className="rounded-2xl bg-slate-50 border border-slate-200 p-3 gap-0.5"
                 >
                   <Text className="text-xs font-bold text-slate-900">
                     {log.action} • {log.target_type}
                   </Text>
-                  <Text className="text-[10px] text-slate-500 mt-0.5">
+                  <Text className="text-[10px] text-slate-500">
+                    Target: {log.target_id ? log.target_id.slice(0, 8) : '—'} • Actor:{' '}
+                    {log.admin_id ? log.admin_id.slice(0, 8) : '—'}
+                  </Text>
+                  <Text className="text-[10px] text-slate-400">
                     {new Date(log.created_at).toLocaleString()}
                   </Text>
                 </View>
@@ -695,94 +1268,148 @@ export default function AdminHomeScreen() {
         ) : null}
 
         {tab === 'hospitals' ? (
-          <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200 gap-3">
-            <View className="flex-row items-center justify-between">
-              <Text className="text-base font-bold text-slate-900">
-                Hospitals ({filteredHospitals.length})
-              </Text>
-              <Pressable
-                onPress={() => setHospModalOpen(true)}
-                className="px-3 py-1.5 rounded-xl bg-slate-900"
-              >
-                <Text className="text-xs font-bold text-white">+ Add Hospital</Text>
-              </Pressable>
-            </View>
-            <TextInput
-              value={hospitalSearch}
-              onChangeText={setHospitalSearch}
-              placeholder="Search hospital name or address..."
-              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900"
-            />
-            <View className="flex-row flex-wrap gap-1.5">
-              {['all', 'cardiac', 'trauma', 'maternity', 'general'].map((c) => (
-                <Pressable
-                  key={c}
-                  onPress={() => setHospitalCapFilter(c)}
-                  className={`px-2.5 py-1 rounded-full ${
-                    hospitalCapFilter === c ? 'bg-slate-900' : 'bg-slate-100'
-                  }`}
+          <View className="gap-4">
+            <View className="flex-row flex-wrap gap-3">
+              {[
+                { label: 'Total Hospitals', value: String(hospitals.length) },
+                { label: 'Verified', value: String(verifiedHospitalsCount) },
+                {
+                  label: 'Pending Verification',
+                  value: String(
+                    hospitals.filter((h) => h.verification_status !== 'verified').length
+                  ),
+                },
+                {
+                  label: 'Inactive',
+                  value: String(hospitals.filter((h) => !h.is_active).length),
+                },
+              ].map((stat) => (
+                <View
+                  key={stat.label}
+                  className="w-[48%] bg-bgSurface rounded-2xl p-4 border border-slate-200"
                 >
-                  <Text
-                    className={`text-[10px] font-bold uppercase ${
-                      hospitalCapFilter === c ? 'text-white' : 'text-slate-700'
-                    }`}
-                  >
-                    {c}
+                  <Text className="text-[11px] font-semibold text-slate-500">{stat.label}</Text>
+                  <Text className="text-2xl font-extrabold text-slate-900 mt-1">
+                    {stat.value}
                   </Text>
-                </Pressable>
+                </View>
               ))}
             </View>
-            {filteredHospitals.length === 0 ? (
-              <Text className="text-xs text-slate-500">No matching hospitals.</Text>
-            ) : (
-              filteredHospitals.map((h) => (
-                <View
-                  key={h.id}
-                  className="rounded-2xl bg-slate-50 border border-slate-200 p-3 flex-row items-center justify-between"
+
+            <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200 gap-3">
+              <View className="flex-row items-center justify-between">
+                <Text className="text-base font-bold text-slate-900">
+                  Hospitals ({filteredHospitals.length})
+                </Text>
+                <Pressable
+                  onPress={() => setHospModalOpen(true)}
+                  className="px-3 py-1.5 rounded-xl bg-slate-900"
                 >
-                  <View className="flex-1 pr-2">
-                    <Text className="text-xs font-bold text-slate-900">{h.name}</Text>
-                    <Text className="text-[11px] text-slate-500 mt-0.5">
-                      {h.branch_address}
-                    </Text>
-                    <Text className="text-[10px] text-slate-400 mt-0.5">
-                      {h.verification_status} • {h.capabilities.join(', ')}
-                    </Text>
-                  </View>
-                  <View className="flex-row items-center gap-1.5">
-                    <Pressable
-                      onPress={() =>
-                        void toggleHospitalVerification(
-                          h.id,
-                          h.verification_status === 'verified' ? 'pending_verification' : 'verified'
-                        ).then(() => loadOverview(true))
-                      }
-                      className="px-2.5 py-1 rounded-lg border bg-blue-50 border-blue-200"
-                    >
-                      <Text className="text-[10px] font-bold text-info">
-                        {h.verification_status === 'verified' ? 'Verified' : 'Verify'}
-                      </Text>
-                    </Pressable>
-                    <Pressable
-                      onPress={() =>
-                        void toggleHospitalActive(h.id, !h.is_active).then(() =>
-                          loadOverview(true)
-                        )
-                      }
-                      className={`px-2.5 py-1 rounded-lg border ${
-                        h.is_active
-                          ? 'bg-emerald-50 border-emerald-200'
-                          : 'bg-slate-200 border-slate-300'
+                  <Text className="text-xs font-bold text-white">+ Add Hospital</Text>
+                </Pressable>
+              </View>
+              <TextInput
+                value={hospitalSearch}
+                onChangeText={setHospitalSearch}
+                placeholder="Search hospital name or address..."
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900"
+              />
+              <View className="flex-row flex-wrap gap-1.5">
+                {['all', 'cardiac', 'trauma', 'maternity', 'general'].map((c) => (
+                  <Pressable
+                    key={c}
+                    onPress={() => setHospitalCapFilter(c)}
+                    className={`px-2.5 py-1 rounded-full ${
+                      hospitalCapFilter === c ? 'bg-slate-900' : 'bg-slate-100'
+                    }`}
+                  >
+                    <Text
+                      className={`text-[10px] font-bold uppercase ${
+                        hospitalCapFilter === c ? 'text-white' : 'text-slate-700'
                       }`}
                     >
-                      <Text className="text-[10px] font-bold text-slate-800">
-                        {h.is_active ? 'Active' : 'Disabled'}
+                      {c}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+              {filteredHospitals.length === 0 ? (
+                <Text className="text-xs text-slate-500">No matching hospitals.</Text>
+              ) : (
+                filteredHospitals.map((h) => (
+                  <View
+                    key={h.id}
+                    className="rounded-2xl bg-slate-50 border border-slate-200 p-3 flex-row items-center justify-between"
+                  >
+                    <View className="flex-1 pr-2">
+                      <Text className="text-xs font-bold text-slate-900">{h.name}</Text>
+                      <Text className="text-[11px] text-slate-500 mt-0.5">
+                        {h.branch_address}
                       </Text>
-                    </Pressable>
+                      <Text className="text-[10px] text-slate-400 mt-0.5">
+                        {h.verification_status} • {h.capabilities.join(', ')} •{' '}
+                        {h.lat.toFixed(4)}, {h.lng.toFixed(4)}
+                      </Text>
+                    </View>
+                    <View className="flex-row items-center gap-1.5">
+                      <Pressable
+                        onPress={() =>
+                          Alert.alert(
+                            'Hospital Verification',
+                            `Set ${h.name} to ${h.verification_status === 'verified' ? 'pending_verification' : 'verified'}?`,
+                            [
+                              { text: 'Cancel', style: 'cancel' },
+                              {
+                                text: 'Confirm',
+                                onPress: () =>
+                                  void toggleHospitalVerification(
+                                    h.id,
+                                    h.verification_status === 'verified'
+                                      ? 'pending_verification'
+                                      : 'verified'
+                                  ).then(() => loadOverview(true)),
+                              },
+                            ]
+                          )
+                        }
+                        className="px-2.5 py-1 rounded-lg border bg-blue-50 border-blue-200"
+                      >
+                        <Text className="text-[10px] font-bold text-info">
+                          {h.verification_status === 'verified' ? 'Verified' : 'Verify'}
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() =>
+                          Alert.alert(
+                            h.is_active ? 'Deactivate Hospital' : 'Activate Hospital',
+                            `Confirm ${h.is_active ? 'deactivating' : 'activating'} ${h.name}?`,
+                            [
+                              { text: 'Cancel', style: 'cancel' },
+                              {
+                                text: 'Confirm',
+                                onPress: () =>
+                                  void toggleHospitalActive(h.id, !h.is_active).then(() =>
+                                    loadOverview(true)
+                                  ),
+                              },
+                            ]
+                          )
+                        }
+                        className={`px-2.5 py-1 rounded-lg border ${
+                          h.is_active
+                            ? 'bg-emerald-50 border-emerald-200'
+                            : 'bg-slate-200 border-slate-300'
+                        }`}
+                      >
+                        <Text className="text-[10px] font-bold text-slate-800">
+                          {h.is_active ? 'Active' : 'Disabled'}
+                        </Text>
+                      </Pressable>
+                    </View>
                   </View>
-                </View>
-              ))
-            )}
+                ))
+              )}
+            </View>
           </View>
         ) : null}
       </ScrollView>

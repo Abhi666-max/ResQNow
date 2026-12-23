@@ -16,6 +16,7 @@ import { ETACountdownCard } from '@/components/ETACountdownCard';
 import { RoleHeaderBar } from '@/components/RoleHeaderBar';
 import { SimulatedBadge } from '@/components/SimulatedBadge';
 import { TripChatModal } from '@/components/TripChatModal';
+import { TripFeedbackCard } from '@/components/TripFeedbackCard';
 import { useRealtimeTrip } from '@/hooks/useRealtimeTrip';
 import { useSimulationTicker } from '@/hooks/useSimulationTicker';
 import {
@@ -631,10 +632,19 @@ export default function PatientTrackingScreen() {
             ) : (
               <View className="gap-2.5">
                 {data.request.status === 'completed' ? (
-                  <View className="rounded-2xl bg-emerald-50 border border-emerald-200 p-3 items-center">
-                    <Text className="text-sm font-bold text-emerald-800 text-center">
-                      Completed at {data.request.hospital_name ?? 'Verified Hospital'}
-                    </Text>
+                  <View className="gap-2.5">
+                    <View className="rounded-2xl bg-emerald-50 border border-emerald-200 p-3 items-center">
+                      <Text className="text-sm font-bold text-emerald-800 text-center">
+                        Completed at {data.request.hospital_name ?? 'Verified Hospital'}
+                      </Text>
+                    </View>
+                    {data.ambulance?.driver_id && user?.id ? (
+                      <TripFeedbackCard
+                        requestId={data.request.id}
+                        patientId={user.id}
+                        driverId={data.ambulance.driver_id}
+                      />
+                    ) : null}
                   </View>
                 ) : null}
                 <Pressable

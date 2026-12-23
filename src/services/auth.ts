@@ -101,6 +101,50 @@ export async function fetchVerifiedRoleAndProfile(
   };
 }
 
+export interface MedicalProfileUpdate {
+  full_name: string;
+  phone: string;
+  blood_group: string | null;
+  allergies: string | null;
+  medical_conditions: string | null;
+  current_medications: string | null;
+  emergency_contact_name: string | null;
+  emergency_contact_phone: string | null;
+  height_cm: number | null;
+  weight_kg: number | null;
+}
+
+export async function updateMyMedicalProfile(
+  userId: string,
+  payload: MedicalProfileUpdate
+): Promise<UserProfile> {
+  const { data, error } = await supabase
+    .from('profiles')
+    .update({
+      full_name: payload.full_name.trim(),
+      phone: payload.phone.trim(),
+      blood_group: payload.blood_group,
+      allergies: payload.allergies?.trim() || null,
+      medical_conditions: payload.medical_conditions?.trim() || null,
+      current_medications: payload.current_medications?.trim() || null,
+      emergency_contact_name: payload.emergency_contact_name?.trim() || null,
+      emergency_contact_phone: payload.emergency_contact_phone?.trim() || null,
+      height_cm: payload.height_cm,
+      weight_kg: payload.weight_kg,
+    })
+    .eq('id', userId)
+    .select(
+      'id, role, full_name, phone, blood_group, allergies, medical_conditions, current_medications, emergency_contact_name, emergency_contact_phone, height_cm, weight_kg, created_at, updated_at'
+    )
+    .single();
+
+  if (error) {
+    throw new Error(`Unable to update profile: ${error.message}`);
+  }
+
+  return data;
+}
+
 export async function updateMyProfile(
   userId: string,
   fullName: string,

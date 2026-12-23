@@ -19,6 +19,14 @@ export type Database = {
           role: UserRole;
           full_name: string;
           phone: string | null;
+          blood_group?: string | null;
+          allergies?: string | null;
+          medical_conditions?: string | null;
+          current_medications?: string | null;
+          emergency_contact_name?: string | null;
+          emergency_contact_phone?: string | null;
+          height_cm?: number | null;
+          weight_kg?: number | null;
           created_at: string;
           updated_at: string;
         };
@@ -26,6 +34,14 @@ export type Database = {
         Update: {
           full_name?: string;
           phone?: string | null;
+          blood_group?: string | null;
+          allergies?: string | null;
+          medical_conditions?: string | null;
+          current_medications?: string | null;
+          emergency_contact_name?: string | null;
+          emergency_contact_phone?: string | null;
+          height_cm?: number | null;
+          weight_kg?: number | null;
         };
         Relationships: [];
       };

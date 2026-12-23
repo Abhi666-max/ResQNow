@@ -98,17 +98,6 @@ export default function PatientHomeScreen() {
     staleTime: 15_000,
   });
 
-  const {
-    data: recentTrips = [],
-    isLoading: historyLoading,
-    error: historyError,
-  } = useQuery<EmergencyRequestRow[]>({
-    queryKey: ['patient-history', user?.id],
-    queryFn: () => fetchPatientRequestHistory(user!.id),
-    enabled: Boolean(user?.id),
-    staleTime: 30_000,
-  });
-
   const patientGeoJson = useMemo(
     () => ({
       type: 'FeatureCollection' as const,
@@ -199,7 +188,7 @@ export default function PatientHomeScreen() {
         return;
       }
 
-      if (result.assigned && result.request_id) {
+      if ((result.assigned || result.status === 'requested') && result.request_id) {
         router.replace(`/(patient)/tracking?requestId=${result.request_id}` as Href);
         return;
       }
@@ -291,19 +280,10 @@ export default function PatientHomeScreen() {
 
             <GeoJSONSource id="patient-location-source" data={patientGeoJson}>
               <Layer
-                id="patient-location-halo"
-                type="circle"
-                paint={{
-                  'circle-radius': 14,
-                  'circle-color': locationStatus === 'manual' ? '#F59E0B' : '#2563EB',
-                  'circle-opacity': 0.22,
-                }}
-              />
-              <Layer
                 id="patient-location-dot"
                 type="circle"
                 paint={{
-                  'circle-radius': 7,
+                  'circle-radius': 8,
                   'circle-color': locationStatus === 'manual' ? '#F59E0B' : '#2563EB',
                   'circle-stroke-width': 2.5,
                   'circle-stroke-color': '#FFFFFF',
@@ -413,7 +393,7 @@ export default function PatientHomeScreen() {
               </Text>
               <Pressable onPress={() => setHospitalVerifyVisible(true)}>
                 <Text className="text-xs font-semibold text-info">
-                  Verify Hospital Pins
+                  Nearby Hospitals
                 </Text>
               </Pressable>
             </View>
@@ -452,43 +432,6 @@ export default function PatientHomeScreen() {
               disabled={!hasFix}
               loading={dispatching}
             />
-
-            <View className="mt-2 pt-3 border-t border-slate-100 gap-2">
-              <Text className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                Recent Trips
-              </Text>
-              {historyLoading ? (
-                <ActivityIndicator color="#0F172A" />
-              ) : historyError ? (
-                <Text className="text-xs text-emergencyDark">
-                  Unable to load recent trips.
-                </Text>
-              ) : recentTrips.length === 0 ? (
-                <Text className="text-xs text-slate-500">No past trips yet.</Text>
-              ) : (
-                recentTrips.map((trip) => (
-                  <Pressable
-                    key={trip.id}
-                    onPress={() =>
-                      router.push(`/(patient)/tracking?requestId=${trip.id}` as Href)
-                    }
-                    className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 flex-row items-center justify-between active:bg-slate-100"
-                  >
-                    <View className="flex-1 pr-2">
-                      <Text className="text-xs font-bold text-slate-800 uppercase">
-                        {trip.emergency_type} • {trip.status.replace('_', ' ')}
-                      </Text>
-                      <Text className="text-[11px] text-slate-500">
-                        {trip.hospital_name ?? `${trip.pickup_lat.toFixed(3)}, ${trip.pickup_lng.toFixed(3)}`}
-                      </Text>
-                    </View>
-                    <Text className="text-[10px] font-semibold text-info">
-                      {new Date(trip.requested_at).toLocaleDateString()} ›
-                    </Text>
-                  </Pressable>
-                ))
-              )}
-            </View>
           </View>
         </ScrollView>
       </View>
@@ -512,78 +455,95 @@ export default function PatientHomeScreen() {
         animationType="fade"
         onRequestClose={() => (dispatching ? undefined : setConfirmSosVisible(false))}
       >
-        <View className="flex-1 bg-black/50 justify-center p-5">
-          <View className="bg-bgSurface rounded-3xl p-6 border border-slate-200 gap-4">
-            <View className="flex-row items-center justify-between">
-              <Text className="text-lg font-extrabold text-slate-900">
-                Confirm Emergency Request
-              </Text>
+        <View className="flex-1 bg-slate-950/65 justify-end sm:justify-center p-4">
+          <View className="bg-white rounded-3xl overflow-hidden border border-slate-200 shadow-2xl">
+            <View className="bg-slate-900 px-5 pt-5 pb-4 flex-row items-start justify-between">
+              <View className="flex-1 pr-3">
+                <View className="self-start rounded-full bg-emergency/20 border border-emergency/40 px-2.5 py-0.5 mb-2">
+                  <Text className="text-[10px] font-extrabold uppercase tracking-widest text-rose-300">
+                    Emergency Dispatch
+                  </Text>
+                </View>
+                <Text className="text-xl font-extrabold text-white tracking-tight">
+                  Confirm SOS Request
+                </Text>
+                <Text className="text-xs text-slate-300 mt-0.5">
+                  Nearest available ambulance will be notified immediately.
+                </Text>
+              </View>
               <Pressable
+                accessibilityLabel="Close confirmation"
                 onPress={() => setConfirmSosVisible(false)}
                 disabled={dispatching}
-                className="w-8 h-8 rounded-full bg-slate-100 items-center justify-center"
+                className="w-9 h-9 rounded-full bg-slate-800 items-center justify-center"
               >
-                <Text className="text-xs font-bold text-slate-700">✕</Text>
+                <Text className="text-xs font-bold text-slate-200">✕</Text>
               </Pressable>
             </View>
 
-            <View className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 gap-1.5">
-              <Text className="text-xs text-slate-500">
-                Category:{' '}
-                <Text className="font-bold text-slate-900 uppercase">
-                  {emergencyType === 'trauma' ? 'Accident / Trauma' : emergencyType}
+            <View className="p-5 gap-4">
+              <View className="rounded-2xl bg-slate-50 border border-slate-200 p-4 gap-3">
+                <View className="flex-row items-center justify-between pb-2.5 border-b border-slate-200/80">
+                  <Text className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                    Emergency Type
+                  </Text>
+                  <View className="rounded-full bg-rose-50 border border-rose-200 px-3 py-1">
+                    <Text className="text-xs font-extrabold text-emergencyDark uppercase">
+                      {emergencyType === 'trauma' ? 'Accident / Trauma' : emergencyType}
+                    </Text>
+                  </View>
+                </View>
+
+                <View className="flex-row items-center justify-between">
+                  <Text className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                    Pickup Coordinates
+                  </Text>
+                  <Text className="text-xs font-bold text-slate-900">
+                    {coords.lat.toFixed(4)}, {coords.lng.toFixed(4)}
+                  </Text>
+                </View>
+              </View>
+
+              <Pressable
+                accessibilityLabel="Confirm Emergency Request"
+                onPress={() => {
+                  setConfirmSosVisible(false);
+                  void handleSOS();
+                }}
+                disabled={dispatching}
+                className="min-h-[54px] rounded-2xl bg-emergency items-center justify-center active:bg-emergencyDark shadow-sm"
+              >
+                {dispatching ? (
+                  <ActivityIndicator color="#FFFFFF" />
+                ) : (
+                  <Text className="text-sm font-extrabold text-white tracking-wide">
+                    Confirm & Dispatch Ambulance
+                  </Text>
+                )}
+              </Pressable>
+
+              <Pressable
+                accessibilityLabel="Go Back and Edit"
+                onPress={() => setConfirmSosVisible(false)}
+                disabled={dispatching}
+                className="min-h-[46px] rounded-2xl bg-slate-100 border border-slate-200 items-center justify-center active:bg-slate-200"
+              >
+                <Text className="text-xs font-bold text-slate-700">
+                  Go Back & Edit
                 </Text>
-              </Text>
-              <Text className="text-xs text-slate-500">
-                Pickup:{' '}
-                <Text className="font-semibold text-slate-800">
-                  {coords.lat.toFixed(4)}, {coords.lng.toFixed(4)}
-                </Text>
-              </Text>
+              </Pressable>
             </View>
-
-            <Pressable
-              onPress={() => {
-                setConfirmSosVisible(false);
-                void handleSOS();
-              }}
-              disabled={dispatching}
-              className="min-h-[52px] rounded-2xl bg-emergency items-center justify-center active:bg-emergencyDark"
-            >
-              {dispatching ? (
-                <ActivityIndicator color="#FFFFFF" />
-              ) : (
-                <Text className="text-sm font-bold text-white">
-                  Confirm Emergency Request
-                </Text>
-              )}
-            </Pressable>
-
-            <Pressable
-              onPress={() => setConfirmSosVisible(false)}
-              disabled={dispatching}
-              className="min-h-[42px] rounded-xl bg-slate-100 items-center justify-center"
-            >
-              <Text className="text-xs font-semibold text-slate-700">Cancel</Text>
-            </Pressable>
           </View>
         </View>
       </Modal>
 
-      {/* Bottom Navigation (Icon-Only) */}
+      {/* Bottom Navigation (Home) */}
       <View className="flex-row bg-bgSurface border-t border-slate-200 px-4 py-2">
         <Pressable
           accessibilityLabel="Home"
           className="flex-1 min-h-[44px] items-center justify-center"
         >
           <Text className="text-xl text-emergency">⌂</Text>
-        </Pressable>
-        <Pressable
-          accessibilityLabel="Profile"
-          onPress={() => router.push('/(patient)/profile' as Href)}
-          className="flex-1 min-h-[44px] items-center justify-center"
-        >
-          <Text className="text-lg text-slate-400">👤</Text>
         </Pressable>
       </View>
     </SafeAreaView>

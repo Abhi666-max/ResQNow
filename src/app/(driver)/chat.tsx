@@ -1,0 +1,325 @@
+import {
+  AudioModule,
+  RecordingPresets,
+  createAudioPlayer,
+  setAudioModeAsync,
+  useAudioRecorder,
+  useAudioRecorderState,
+} from 'expo-audio';
+import { type Href, useLocalSearchParams, useRouter } from 'expo-router';
+import { useEffect, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  FlatList,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import {
+  type TripMessage,
+  fetchTripMessages,
+  getVoiceNoteSignedUrl,
+  sendTripTextMessage,
+  uploadAndSendVoiceNote,
+} from '@/services/chat';
+import { supabase } from '@/services/supabase';
+import { useAuthStore } from '@/stores/authStore';
+import { useDriverPrefsStore } from '@/stores/driverPrefsStore';
+
+export default function DriverChatScreen() {
+  const router = useRouter();
+  const { requestId } = useLocalSearchParams<{ requestId?: string }>();
+  const user = useAuthStore((s) => s.user);
+  const language = useDriverPrefsStore((s) => s.language);
+  const autoTranslateEnabled = useDriverPrefsStore((s) => s.autoTranslateEnabled);
+
+  const [messages, setMessages] = useState<TripMessage[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [text, setText] = useState('');
+  const [sending, setSending] = useState(false);
+  const [playingId, setPlayingId] = useState<string | null>(null);
+  const [translatedIds, setTranslatedIds] = useState<Record<string, string>>({});
+
+  const playerRef = useRef<ReturnType<typeof createAudioPlayer> | null>(null);
+  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  const recorderState = useAudioRecorderState(recorder);
+
+  useEffect(() => {
+    if (!requestId) {
+      setLoading(false);
+      setError('No active trip selected.');
+      return;
+    }
+
+    let active = true;
+    setLoading(true);
+    setError(null);
+
+    void fetchTripMessages(requestId)
+      .then((rows) => {
+        if (active) setMessages(rows);
+      })
+      .catch((err) => {
+        if (active) {
+          setError(err instanceof Error ? err.message : 'Unable to load chat.');
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    const channel = supabase
+      .channel(`driver-trip-chat-${requestId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'trip_messages',
+          filter: `request_id=eq.${requestId}`,
+        },
+        (payload) => {
+          const next = payload.new as TripMessage;
+          setMessages((prev) => (prev.some((m) => m.id === next.id) ? prev : [...prev, next]));
+        }
+      )
+      .subscribe();
+
+    return () => {
+      active = false;
+      void supabase.removeChannel(channel);
+      if (playerRef.current) {
+        playerRef.current.remove();
+        playerRef.current = null;
+      }
+    };
+  }, [requestId]);
+
+  const handleSendText = async () => {
+    if (!requestId || !user?.id || !text.trim() || sending) return;
+    setSending(true);
+    setError(null);
+    try {
+      await sendTripTextMessage({
+        requestId,
+        senderId: user.id,
+        senderRole: 'driver',
+        body: text,
+      });
+      setText('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to send message.');
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handleToggleRecord = async () => {
+    if (!requestId || !user?.id || sending) return;
+    setError(null);
+    try {
+      if (recorderState.isRecording) {
+        await recorder.stop();
+        const uri = recorder.uri;
+        if (!uri) {
+          setError('No audio recorded.');
+          return;
+        }
+        setSending(true);
+        await uploadAndSendVoiceNote({
+          requestId,
+          senderId: user.id,
+          senderRole: 'driver',
+          fileUri: uri,
+          durationMs: recorderState.durationMillis ?? 0,
+        });
+      } else {
+        const perm = await AudioModule.requestRecordingPermissionsAsync();
+        if (!perm.granted) {
+          setError('Microphone permission is required to record voice notes.');
+          return;
+        }
+        await setAudioModeAsync({
+          allowsRecording: true,
+          playsInSilentMode: true,
+        });
+        await recorder.prepareToRecordAsync();
+        recorder.record();
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Voice note failed.');
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handlePlayVoice = async (msg: TripMessage) => {
+    if (!msg.audio_path) return;
+    setError(null);
+    try {
+      if (playingId === msg.id && playerRef.current) {
+        playerRef.current.pause();
+        setPlayingId(null);
+        return;
+      }
+      if (playerRef.current) {
+        playerRef.current.remove();
+        playerRef.current = null;
+      }
+      const signedUrl = await getVoiceNoteSignedUrl(msg.audio_path);
+      const player = createAudioPlayer({ uri: signedUrl });
+      playerRef.current = player;
+      setPlayingId(msg.id);
+      player.play();
+    } catch (err) {
+      setPlayingId(null);
+      setError(err instanceof Error ? err.message : 'Unable to play voice note.');
+    }
+  };
+
+  const handleTranslate = (msg: TripMessage) => {
+    setTranslatedIds((prev) => ({
+      ...prev,
+      [msg.id]: `Translation (${language.toUpperCase()}) requires a configured translation provider.`,
+    }));
+  };
+
+  return (
+    <SafeAreaView className="flex-1 bg-bgPrimary">
+      <View className="flex-row items-center justify-between px-4 py-3 bg-bgSurface border-b border-slate-200">
+        <Pressable
+          onPress={() => (router.canGoBack() ? router.back() : router.replace('/(driver)' as Href))}
+          className="min-h-[40px] px-2 justify-center"
+        >
+          <Text className="text-sm font-semibold text-info">← Active Trip</Text>
+        </Pressable>
+        <Text className="text-base font-bold text-slate-900">Trip Chat</Text>
+        <View className="w-20" />
+      </View>
+
+      <KeyboardAvoidingView
+        className="flex-1"
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      >
+        {error ? (
+          <View className="mx-4 mt-3 rounded-2xl bg-rose-50 border border-rose-200 p-3">
+            <Text className="text-xs text-emergencyDark">{error}</Text>
+          </View>
+        ) : null}
+
+        {loading ? (
+          <View className="flex-1 items-center justify-center">
+            <ActivityIndicator color="#0F172A" />
+          </View>
+        ) : (
+          <FlatList
+            data={messages}
+            keyExtractor={(item) => item.id}
+            contentContainerStyle={{ padding: 16, gap: 10 }}
+            ListEmptyComponent={
+              <Text className="text-xs text-slate-500 text-center mt-8">
+                No messages yet. Coordinate pickup details with the patient.
+              </Text>
+            }
+            renderItem={({ item }) => {
+              const isMine = item.sender_id === user?.id;
+              const translation = translatedIds[item.id];
+              return (
+                <View
+                  className={`max-w-[82%] rounded-2xl p-3.5 ${
+                    isMine
+                      ? 'self-end bg-slate-900'
+                      : 'self-start bg-bgSurface border border-slate-200'
+                  }`}
+                >
+                  {item.message_type === 'voice' ? (
+                    <Pressable
+                      onPress={() => void handlePlayVoice(item)}
+                      className="flex-row items-center gap-2"
+                    >
+                      <Text className={`text-xs font-bold ${isMine ? 'text-white' : 'text-slate-900'}`}>
+                        {playingId === item.id ? '⏸ Pause Voice Note' : '▶ Play Voice Note'}
+                      </Text>
+                      <Text className={`text-[11px] ${isMine ? 'text-slate-300' : 'text-slate-500'}`}>
+                        {Math.max(1, Math.round((item.audio_duration_ms ?? 1000) / 1000))}s
+                      </Text>
+                    </Pressable>
+                  ) : (
+                    <View className="gap-1.5">
+                      <Text className={`text-sm ${isMine ? 'text-white' : 'text-slate-900'}`}>
+                        {item.body}
+                      </Text>
+                      {!isMine && (translation || autoTranslateEnabled) ? (
+                        <Text className="text-[11px] text-slate-500 italic border-t border-slate-100 pt-1">
+                          {translation ?? `Auto-translate (${language.toUpperCase()}) requires a configured translation provider.`}
+                        </Text>
+                      ) : null}
+                      {!isMine && !translation ? (
+                        <Pressable onPress={() => handleTranslate(item)} className="self-start">
+                          <Text className="text-[11px] font-semibold text-info">
+                            Translate ({language.toUpperCase()})
+                          </Text>
+                        </Pressable>
+                      ) : null}
+                    </View>
+                  )}
+                  <Text
+                    className={`text-[10px] mt-1 ${
+                      isMine ? 'text-slate-300 text-right' : 'text-slate-400'
+                    }`}
+                  >
+                    {new Date(item.created_at).toLocaleTimeString([], {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </Text>
+                </View>
+              );
+            }}
+          />
+        )}
+
+        <View className="flex-row items-center gap-2 px-4 py-3 bg-bgSurface border-t border-slate-200">
+          <Pressable
+            onPress={() => void handleToggleRecord()}
+            disabled={sending}
+            className={`w-11 h-11 rounded-2xl items-center justify-center ${
+              recorderState.isRecording ? 'bg-emergency' : 'bg-slate-100 border border-slate-200'
+            }`}
+          >
+            <Text className={`text-base ${recorderState.isRecording ? 'text-white' : 'text-slate-700'}`}>
+              {recorderState.isRecording ? '■' : '🎙'}
+            </Text>
+          </Pressable>
+
+          <TextInput
+            value={text}
+            onChangeText={setText}
+            placeholder="Message patient..."
+            placeholderTextColor="#94A3B8"
+            className="flex-1 min-h-[44px] rounded-2xl border border-slate-300 bg-slate-50 px-3.5 text-sm text-slate-900"
+          />
+
+          <Pressable
+            onPress={() => void handleSendText()}
+            disabled={sending || !text.trim()}
+            className={`min-h-[44px] px-4 rounded-2xl items-center justify-center ${
+              sending || !text.trim() ? 'bg-slate-300' : 'bg-slate-900'
+            }`}
+          >
+            {sending ? (
+              <ActivityIndicator color="#FFFFFF" />
+            ) : (
+              <Text className="text-xs font-bold text-white">Send</Text>
+            )}
+          </Pressable>
+        </View>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
+  );
+}

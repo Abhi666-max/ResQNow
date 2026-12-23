@@ -1,8 +1,10 @@
+import { useQuery } from '@tanstack/react-query';
 import { type Href, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { RoleHeaderBar } from '@/components/RoleHeaderBar';
+import { type EmergencyRequestRow, fetchPatientRequestHistory } from '@/services/dispatch';
 import { useAuthStore } from '@/stores/authStore';
 
 export default function PatientProfileScreen() {
@@ -11,6 +13,17 @@ export default function PatientProfileScreen() {
   const profile = useAuthStore((s) => s.profile);
   const signOut = useAuthStore((s) => s.signOut);
   const [signingOut, setSigningOut] = useState(false);
+
+  const {
+    data: recentTrips = [],
+    isLoading: historyLoading,
+    error: historyError,
+  } = useQuery<EmergencyRequestRow[]>({
+    queryKey: ['patient-history', user?.id],
+    queryFn: () => fetchPatientRequestHistory(user!.id),
+    enabled: Boolean(user?.id),
+    staleTime: 30_000,
+  });
 
   const initials = (profile?.full_name ?? user?.email ?? 'P')
     .split(' ')
@@ -43,33 +56,91 @@ export default function PatientProfileScreen() {
             <Text className="text-xl font-extrabold text-white">{initials}</Text>
           </View>
           <Text className="text-xl font-bold text-slate-900">
-            {profile?.full_name ?? 'ResQNow Patient'}
+            {profile?.full_name || 'Your Profile'}
           </Text>
-          <Text className="text-sm text-slate-500 mt-0.5">
-            {user?.email ?? 'Verified Patient'}
-          </Text>
+          {user?.email ? (
+            <Text className="text-sm text-slate-500 mt-0.5">{user.email}</Text>
+          ) : null}
+          {profile?.phone ? (
+            <Text className="text-xs font-medium text-slate-500 mt-0.5">{profile.phone}</Text>
+          ) : null}
         </View>
 
         <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200 gap-3">
           <Text className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-            Account Details
+            Basic Information
           </Text>
           <View className="flex-row justify-between py-2 border-b border-slate-100">
             <Text className="text-xs text-slate-500">Full Name</Text>
             <Text className="text-xs font-semibold text-slate-900">
-              {profile?.full_name ?? 'Not set'}
+              {profile?.full_name || 'Not set'}
             </Text>
           </View>
           <View className="flex-row justify-between py-2 border-b border-slate-100">
             <Text className="text-xs text-slate-500">Mobile Number</Text>
             <Text className="text-xs font-semibold text-slate-900">
-              {profile?.phone ?? 'Not set'}
+              {profile?.phone || 'Not set'}
             </Text>
           </View>
           <View className="flex-row justify-between py-2">
-            <Text className="text-xs text-slate-500">Role</Text>
-            <Text className="text-xs font-semibold text-slate-900 uppercase">
-              {profile?.role ?? 'patient'}
+            <Text className="text-xs text-slate-500">Email</Text>
+            <Text className="text-xs font-semibold text-slate-900">
+              {user?.email || 'Not set'}
+            </Text>
+          </View>
+        </View>
+
+        <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200 gap-3">
+          <Text className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+            Medical Information
+          </Text>
+          <View className="flex-row justify-between py-2 border-b border-slate-100">
+            <Text className="text-xs text-slate-500">Blood Group</Text>
+            <Text className="text-xs font-bold text-emergencyDark">
+              {profile?.blood_group || 'Not set'}
+            </Text>
+          </View>
+          <View className="flex-row justify-between py-2 border-b border-slate-100">
+            <Text className="text-xs text-slate-500">Known Allergies</Text>
+            <Text className="text-xs font-semibold text-slate-900 max-w-[60%] text-right">
+              {profile?.allergies || 'None listed'}
+            </Text>
+          </View>
+          <View className="flex-row justify-between py-2 border-b border-slate-100">
+            <Text className="text-xs text-slate-500">Medical Conditions</Text>
+            <Text className="text-xs font-semibold text-slate-900 max-w-[60%] text-right">
+              {profile?.medical_conditions || 'None listed'}
+            </Text>
+          </View>
+          <View className="flex-row justify-between py-2 border-b border-slate-100">
+            <Text className="text-xs text-slate-500">Current Medications</Text>
+            <Text className="text-xs font-semibold text-slate-900 max-w-[60%] text-right">
+              {profile?.current_medications || 'None listed'}
+            </Text>
+          </View>
+          <View className="flex-row justify-between py-2">
+            <Text className="text-xs text-slate-500">Height / Weight</Text>
+            <Text className="text-xs font-semibold text-slate-900">
+              {profile?.height_cm ? `${profile.height_cm} cm` : '—'} •{' '}
+              {profile?.weight_kg ? `${profile.weight_kg} kg` : '—'}
+            </Text>
+          </View>
+        </View>
+
+        <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200 gap-3">
+          <Text className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+            Emergency Contact
+          </Text>
+          <View className="flex-row justify-between py-2 border-b border-slate-100">
+            <Text className="text-xs text-slate-500">Contact Name</Text>
+            <Text className="text-xs font-semibold text-slate-900">
+              {profile?.emergency_contact_name || 'Not set'}
+            </Text>
+          </View>
+          <View className="flex-row justify-between py-2">
+            <Text className="text-xs text-slate-500">Contact Phone</Text>
+            <Text className="text-xs font-semibold text-slate-900">
+              {profile?.emergency_contact_phone || 'Not set'}
             </Text>
           </View>
 
@@ -77,8 +148,45 @@ export default function PatientProfileScreen() {
             onPress={() => router.push('/(patient)/edit-profile' as Href)}
             className="min-h-[48px] rounded-2xl bg-slate-900 items-center justify-center mt-2"
           >
-            <Text className="text-sm font-bold text-white">Edit Profile</Text>
+            <Text className="text-sm font-bold text-white">Edit Profile & Medical Info</Text>
           </Pressable>
+        </View>
+
+        <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200 gap-2.5">
+          <Text className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+            Recent Trips
+          </Text>
+          {historyLoading ? (
+            <ActivityIndicator color="#0F172A" />
+          ) : historyError ? (
+            <Text className="text-xs text-emergencyDark">
+              Unable to load recent trips.
+            </Text>
+          ) : recentTrips.length === 0 ? (
+            <Text className="text-xs text-slate-500">No past trips yet.</Text>
+          ) : (
+            recentTrips.map((trip) => (
+              <Pressable
+                key={trip.id}
+                onPress={() =>
+                  router.push(`/(patient)/tracking?requestId=${trip.id}` as Href)
+                }
+                className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2.5 flex-row items-center justify-between active:bg-slate-100"
+              >
+                <View className="flex-1 pr-2">
+                  <Text className="text-xs font-bold text-slate-800 uppercase">
+                    {trip.emergency_type} • {trip.status.replace('_', ' ')}
+                  </Text>
+                  <Text className="text-[11px] text-slate-500 mt-0.5">
+                    {trip.hospital_name ?? `${trip.pickup_lat.toFixed(3)}, ${trip.pickup_lng.toFixed(3)}`}
+                  </Text>
+                </View>
+                <Text className="text-[10px] font-semibold text-info">
+                  {new Date(trip.requested_at).toLocaleDateString()} ›
+                </Text>
+              </Pressable>
+            ))
+          )}
         </View>
 
         <Pressable
