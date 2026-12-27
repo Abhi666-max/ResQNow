@@ -1,11 +1,5 @@
-import {
-  Camera,
-  type CameraRef,
-  GeoJSONSource,
-  Images,
-  Layer,
-  Map,
-} from '@maplibre/maplibre-react-native';
+import type { CameraRef } from '@maplibre/maplibre-react-native';
+import MapLibre from '@/utils/maplibre';
 import { useQuery } from '@tanstack/react-query';
 import { type Href, useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -261,54 +255,62 @@ export default function PatientHomeScreen() {
       <View className="flex-1">
         {/* MapLibre Patient & Nearby Ambulance Map */}
         <View className="flex-1 min-h-[260px] relative">
-          <Map
-            style={{ flex: 1 }}
-            mapStyle={OPENFREEMAP_STYLE_URL}
-            compass={false}
-            onPress={(e) => {
-              const lngLat = e.nativeEvent?.lngLat;
-              if (lngLat && lngLat.length === 2) {
-                setManualLocation({ lat: lngLat[1], lng: lngLat[0] });
-              }
-            }}
-          >
-            <Camera
-              ref={cameraRef}
-              initialViewState={{
-                center: [coords.lng, coords.lat],
-                zoom: 15.2,
+          {MapLibre ? (
+            <MapLibre.Map
+              style={{ flex: 1 }}
+              mapStyle={OPENFREEMAP_STYLE_URL}
+              compass={false}
+              onPress={(e) => {
+                const lngLat = e.nativeEvent?.lngLat;
+                if (lngLat && lngLat.length === 2) {
+                  setManualLocation({ lat: lngLat[1], lng: lngLat[0] });
+                }
               }}
-            />
-
-            <GeoJSONSource id="patient-location-source" data={patientGeoJson}>
-              <Layer
-                id="patient-location-dot"
-                type="circle"
-                paint={{
-                  'circle-radius': 8,
-                  'circle-color': locationStatus === 'manual' ? '#F59E0B' : '#2563EB',
-                  'circle-stroke-width': 2.5,
-                  'circle-stroke-color': '#FFFFFF',
+            >
+              <MapLibre.Camera
+                ref={cameraRef}
+                initialViewState={{
+                  center: [coords.lng, coords.lat],
+                  zoom: 15.2,
                 }}
               />
-            </GeoJSONSource>
 
-            <Images images={{ ambulance: require('../../../assets/images/ambulance-top.png') }} />
+              <MapLibre.GeoJSONSource id="patient-location-source" data={patientGeoJson}>
+                <MapLibre.Layer
+                  id="patient-location-dot"
+                  type="circle"
+                  paint={{
+                    'circle-radius': 8,
+                    'circle-color': locationStatus === 'manual' ? '#F59E0B' : '#2563EB',
+                    'circle-stroke-width': 2.5,
+                    'circle-stroke-color': '#FFFFFF',
+                  }}
+                />
+              </MapLibre.GeoJSONSource>
 
-            <GeoJSONSource id="nearby-ambulances-source" data={ambulancesGeoJson}>
-              <Layer
-                id="nearby-ambulances-layer"
-                type="symbol"
-                layout={{
-                  'icon-image': 'ambulance',
-                  'icon-size': 0.16,
-                  'icon-anchor': 'center',
-                  'icon-allow-overlap': true,
-                  'icon-ignore-placement': true,
-                }}
-              />
-            </GeoJSONSource>
-          </Map>
+              <MapLibre.Images images={{ ambulance: require('../../../assets/images/ambulance-top.png') }} />
+
+              <MapLibre.GeoJSONSource id="nearby-ambulances-source" data={ambulancesGeoJson}>
+                <MapLibre.Layer
+                  id="nearby-ambulances-layer"
+                  type="symbol"
+                  layout={{
+                    'icon-image': 'ambulance',
+                    'icon-size': 0.16,
+                    'icon-anchor': 'center',
+                    'icon-allow-overlap': true,
+                    'icon-ignore-placement': true,
+                  }}
+                />
+              </MapLibre.GeoJSONSource>
+            </MapLibre.Map>
+          ) : (
+            <View className="flex-1 items-center justify-center bg-slate-100">
+              <Text className="text-xs text-slate-600">
+                Interactive map is available on the ResQNow mobile app.
+              </Text>
+            </View>
+          )}
 
           {/* Floating GPS / Manual Pin Status Pill */}
           <View

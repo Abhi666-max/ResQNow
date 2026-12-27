@@ -1,4 +1,4 @@
-import { Camera, GeoJSONSource, Images, Layer, Map } from '@maplibre/maplibre-react-native';
+import MapLibre from '@/utils/maplibre';
 import { useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -410,71 +410,72 @@ export default function PatientTrackingScreen() {
         <View className="flex-1">
           {/* Live MapLibre Tracking Map */}
           <View className="flex-1 min-h-[240px] relative">
-            <Map style={{ flex: 1 }} mapStyle={OPENFREEMAP_STYLE_URL}>
-              <Images
-                images={{
-                  ambulance: require('@/assets/images/ambulance-top.png'),
-                }}
-              />
-              <Camera
-                initialViewState={{
-                  center: [
-                    data.ambulance?.lng ?? data.request.pickup_lng,
-                    data.ambulance?.lat ?? data.request.pickup_lat,
-                  ],
-                  zoom: 13.5,
-                }}
-              />
-
-              <GeoJSONSource id="route-line-source" data={routeGeoJson}>
-                <Layer
-                  id="route-line-layer"
-                  type="line"
-                  paint={{
-                    'line-color': '#2563EB',
-                    'line-width': 4,
-                    'line-opacity': 0.85,
+            {MapLibre ? (
+              <MapLibre.Map style={{ flex: 1 }} mapStyle={OPENFREEMAP_STYLE_URL}>
+                <MapLibre.Images
+                  images={{
+                    ambulance: require('@/assets/images/ambulance-top.png'),
                   }}
                 />
-              </GeoJSONSource>
-
-              <GeoJSONSource id="pickup-pin-source" data={pickupGeoJson}>
-                <Layer
-                  id="pickup-pin-layer"
-                  type="circle"
-                  paint={{
-                    'circle-radius': 8,
-                    'circle-color': '#2563EB',
-                    'circle-stroke-width': 2.5,
-                    'circle-stroke-color': '#FFFFFF',
+                <MapLibre.Camera
+                  initialViewState={{
+                    center: [
+                      data.ambulance?.lng ?? data.request.pickup_lng,
+                      data.ambulance?.lat ?? data.request.pickup_lat,
+                    ],
+                    zoom: 13.5,
                   }}
                 />
-              </GeoJSONSource>
 
-              <GeoJSONSource id="hospital-pin-source" data={hospitalGeoJson}>
-                <Layer
-                  id="hospital-pin-layer"
-                  type="circle"
-                  paint={{
-                    'circle-radius': 10,
-                    'circle-color': '#10B981',
-                    'circle-stroke-width': 2.5,
-                    'circle-stroke-color': '#FFFFFF',
-                  }}
-                />
-              </GeoJSONSource>
+                <MapLibre.GeoJSONSource id="route-line-source" data={routeGeoJson}>
+                  <MapLibre.Layer
+                    id="route-line-layer"
+                    type="line"
+                    paint={{
+                      'line-color': '#2563EB',
+                      'line-width': 4,
+                      'line-opacity': 0.85,
+                    }}
+                  />
+                </MapLibre.GeoJSONSource>
 
-              <GeoJSONSource id="live-ambulance-source" data={ambulanceGeoJson}>
-                <Layer
-                  id="live-ambulance-halo"
-                  type="circle"
+                <MapLibre.GeoJSONSource id="pickup-pin-source" data={pickupGeoJson}>
+                  <MapLibre.Layer
+                    id="pickup-pin-layer"
+                    type="circle"
+                    paint={{
+                      'circle-radius': 8,
+                      'circle-color': '#2563EB',
+                      'circle-stroke-width': 2.5,
+                      'circle-stroke-color': '#FFFFFF',
+                    }}
+                  />
+                </MapLibre.GeoJSONSource>
+
+                <MapLibre.GeoJSONSource id="hospital-pin-source" data={hospitalGeoJson}>
+                  <MapLibre.Layer
+                    id="hospital-pin-layer"
+                    type="circle"
+                    paint={{
+                      'circle-radius': 10,
+                      'circle-color': '#10B981',
+                      'circle-stroke-width': 2.5,
+                      'circle-stroke-color': '#FFFFFF',
+                    }}
+                  />
+                </MapLibre.GeoJSONSource>
+
+                <MapLibre.GeoJSONSource id="live-ambulance-source" data={ambulanceGeoJson}>
+                  <MapLibre.Layer
+                    id="live-ambulance-halo"
+                    type="circle"
                   paint={{
                     'circle-radius': 18,
                     'circle-color': '#2563EB',
                     'circle-opacity': 0.18,
                   }}
                 />
-                <Layer
+                <MapLibre.Layer
                   id="live-ambulance-symbol"
                   type="symbol"
                   layout={{
@@ -486,8 +487,15 @@ export default function PatientTrackingScreen() {
                     'icon-ignore-placement': true,
                   }}
                 />
-              </GeoJSONSource>
-            </Map>
+              </MapLibre.GeoJSONSource>
+            </MapLibre.Map>
+            ) : (
+              <View className="flex-1 items-center justify-center bg-slate-100">
+                <Text className="text-xs text-slate-600">
+                  Live tracking map is available on the ResQNow mobile app.
+                </Text>
+              </View>
+            )}
 
             {/* Realtime Connection Pill */}
             <View className="absolute top-3 left-3 right-3 flex-row justify-between items-center">
