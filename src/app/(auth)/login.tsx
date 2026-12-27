@@ -130,6 +130,14 @@ export default function LoginScreen() {
             />
 
             <Pressable
+              onPress={() => router.push('/(auth)/forgot-password' as Href)}
+              disabled={submitting}
+              className="self-end mb-3 py-1"
+            >
+              <Text className="text-xs font-semibold text-emergency">Forgot Password?</Text>
+            </Pressable>
+
+            <Pressable
               onPress={handleLogin}
               disabled={submitting}
               className={`min-h-[54px] rounded-2xl items-center justify-center mt-2 ${submitting ? 'bg-rose-400' : 'bg-emergency active:bg-emergencyDark'

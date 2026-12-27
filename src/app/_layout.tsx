@@ -52,7 +52,8 @@ function AuthNavigationGate() {
 
     if (status === 'unauthenticated') {
       const isAuthCallback =
-        (topSegment as string) === 'auth' && (segments[1] as string) === 'callback';
+        (topSegment as string) === 'auth' &&
+        ((segments[1] as string) === 'callback' || (segments[1] as string) === 'reset-password');
       if (topSegment !== '(auth)' && !isAuthCallback) {
         router.replace('/(auth)/welcome' as never);
       }

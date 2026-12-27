@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { type Href, useLocalSearchParams, useRouter } from 'expo-router';
 import type { EmailOtpType } from '@supabase/supabase-js';
 import { supabase } from '@/services/supabase';
 
@@ -82,10 +82,17 @@ export default function AuthCallbackScreen() {
         }
 
         setState('success');
-        setMessage('Email confirmed! Redirecting to ResQNow...');
-        setTimeout(() => {
-          router.replace('/(patient)');
-        }, 800);
+        if (otpType === 'recovery') {
+          setMessage('Recovery link verified! Redirecting to reset password...');
+          setTimeout(() => {
+            router.replace('/auth/reset-password' as Href);
+          }, 800);
+        } else {
+          setMessage('Email confirmed! Redirecting to ResQNow...');
+          setTimeout(() => {
+            router.replace('/(patient)');
+          }, 800);
+        }
       } catch (err) {
         setState('error');
         setMessage(

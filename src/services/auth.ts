@@ -75,6 +75,31 @@ export async function signOutSession(): Promise<void> {
   }
 }
 
+export async function requestPasswordReset(email: string): Promise<void> {
+  const redirectTo =
+    Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.origin
+      ? `${window.location.origin}/auth/callback?type=recovery`
+      : 'resqnow://auth/callback?type=recovery';
+
+  const { error } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), {
+    redirectTo,
+  });
+
+  if (error) {
+    throw error;
+  }
+}
+
+export async function updateUserPassword(newPassword: string): Promise<void> {
+  const { error } = await supabase.auth.updateUser({
+    password: newPassword,
+  });
+
+  if (error) {
+    throw error;
+  }
+}
+
 export async function fetchVerifiedRoleAndProfile(
   userId: string
 ): Promise<{ role: UserRole; profile: UserProfile }> {
