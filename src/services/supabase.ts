@@ -58,8 +58,17 @@ const SecureStoreAdapter = {
   },
 };
 
-export const isSupabaseConfigured =
-  supabaseUrl.startsWith('https://') && supabaseAnonKey.length > 0;
+export const missingSupabaseEnvVars: string[] = [
+  ...(!supabaseUrl.startsWith('https://') ? ['EXPO_PUBLIC_SUPABASE_URL'] : []),
+  ...(supabaseAnonKey.length === 0 ? ['EXPO_PUBLIC_SUPABASE_ANON_KEY'] : []),
+];
+
+export const isSupabaseConfigured = missingSupabaseEnvVars.length === 0;
+
+export function getSupabaseConfigErrorMessage(): string {
+  if (missingSupabaseEnvVars.length === 0) return '';
+  return `Supabase environment is not configured. Missing: ${missingSupabaseEnvVars.join(', ')}.`;
+}
 
 export const supabase = createClient<Database>(
   supabaseUrl || 'https://placeholder.supabase.co',

@@ -7,6 +7,7 @@ import {
   Pressable,
   ScrollView,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -43,7 +44,7 @@ export default function RegisterScreen() {
     const nextErrors: Record<string, string | null> = {
       fullName: validateFullName(fullName),
       email: validateEmail(email),
-      phone: validatePhone(phone),
+      phone: phone.length !== 10 ? 'Enter a valid 10-digit Indian mobile number.' : null,
       password: validatePassword(password),
       confirmPassword:
         confirmPassword !== password ? 'Passwords do not match.' : null,
@@ -65,7 +66,7 @@ export default function RegisterScreen() {
       const result = await signUpPatient({
         fullName,
         email,
-        phone,
+        phone: `+91${phone}`,
         password,
       });
 
@@ -149,19 +150,32 @@ export default function RegisterScreen() {
               editable={!submitting}
             />
 
-            <AuthTextField
-              label="Phone Number"
-              value={phone}
-              onChangeText={(t) => {
-                setPhone(t);
-                if (errors.phone) setErrors((e) => ({ ...e, phone: null }));
-              }}
-              placeholder="+91 98765 43210"
-              keyboardType="phone-pad"
-              autoComplete="tel"
-              error={errors.phone}
-              editable={!submitting}
-            />
+            <View className="mb-4">
+              <Text className="text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+                Mobile Number
+              </Text>
+              <View className="flex-row items-center rounded-2xl border border-slate-200 bg-bgSurface overflow-hidden">
+                <View className="px-3.5 py-3.5 bg-slate-100 border-r border-slate-200">
+                  <Text className="text-sm font-bold text-slate-700">+91</Text>
+                </View>
+                <TextInput
+                  value={phone}
+                  onChangeText={(t) => {
+                    setPhone(t.replace(/\D/g, '').slice(0, 10));
+                    if (errors.phone) setErrors((e) => ({ ...e, phone: null }));
+                  }}
+                  placeholder="9876543210"
+                  placeholderTextColor="#94A3B8"
+                  keyboardType="phone-pad"
+                  maxLength={10}
+                  editable={!submitting}
+                  className="flex-1 px-3.5 py-3.5 text-sm text-slate-900"
+                />
+              </View>
+              {errors.phone ? (
+                <Text className="text-xs text-emergencyDark mt-1">{errors.phone}</Text>
+              ) : null}
+            </View>
 
             <AuthTextField
               label="Password"
