@@ -1,9 +1,9 @@
-import { Camera, GeoJSONSource, Layer, Map } from '@maplibre/maplibre-react-native';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { supabase } from '@/services/supabase';
+import MapLibre from '@/utils/maplibre';
 
 const OPENFREEMAP_STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
 
@@ -82,26 +82,34 @@ export function HospitalVerificationModal({
         </View>
 
         <View className="flex-1 min-h-[260px]">
-          <Map style={{ flex: 1 }} mapStyle={OPENFREEMAP_STYLE_URL}>
-            <Camera
-              initialViewState={{
-                center: [73.902, 18.517],
-                zoom: 12,
-              }}
-            />
-            <GeoJSONSource id="verify-hospitals-source" data={hospitalsGeoJson}>
-              <Layer
-                id="verify-hospitals-layer"
-                type="circle"
-                paint={{
-                  'circle-radius': 10,
-                  'circle-color': '#F59E0B',
-                  'circle-stroke-width': 2.5,
-                  'circle-stroke-color': '#FFFFFF',
+          {MapLibre ? (
+            <MapLibre.Map style={{ flex: 1 }} mapStyle={OPENFREEMAP_STYLE_URL}>
+              <MapLibre.Camera
+                initialViewState={{
+                  center: [73.902, 18.517],
+                  zoom: 12,
                 }}
               />
-            </GeoJSONSource>
-          </Map>
+              <MapLibre.GeoJSONSource id="verify-hospitals-source" data={hospitalsGeoJson}>
+                <MapLibre.Layer
+                  id="verify-hospitals-layer"
+                  type="circle"
+                  paint={{
+                    'circle-radius': 10,
+                    'circle-color': '#F59E0B',
+                    'circle-stroke-width': 2.5,
+                    'circle-stroke-color': '#FFFFFF',
+                  }}
+                />
+              </MapLibre.GeoJSONSource>
+            </MapLibre.Map>
+          ) : (
+            <View className="flex-1 items-center justify-center bg-slate-100">
+              <Text className="text-xs text-slate-600">
+                Interactive map preview is available on mobile.
+              </Text>
+            </View>
+          )}
         </View>
 
         <ScrollView className="max-h-[42%] bg-bgSurface border-t border-slate-200 p-4">
