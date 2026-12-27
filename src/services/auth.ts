@@ -1,4 +1,5 @@
 import type { Session } from '@supabase/supabase-js';
+import { Platform } from 'react-native';
 import { supabase } from '@/services/supabase';
 import type { Database } from '@/types/database.types';
 import type { UserRole } from '@/types/domain';
@@ -39,11 +40,17 @@ export interface SignUpResult {
 }
 
 export async function signUpPatient(params: SignUpPatientParams): Promise<SignUpResult> {
+  const emailRedirectTo =
+    Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.origin
+      ? `${window.location.origin}/auth/callback`
+      : 'resqnow://auth/callback';
+
   // Never pass a role from the client; DB trigger handle_new_user() forces role = 'patient'.
   const { data, error } = await supabase.auth.signUp({
     email: params.email.trim().toLowerCase(),
     password: params.password,
     options: {
+      emailRedirectTo,
       data: {
         full_name: params.fullName.trim(),
         phone: params.phone.trim(),
