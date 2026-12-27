@@ -1,4 +1,4 @@
-import { Pressable, Text, View } from 'react-native';
+import { Image, Pressable, Text, View } from 'react-native';
 
 interface AdminHeaderProps {
   adminName?: string | null;
@@ -14,37 +14,44 @@ export function AdminHeader({
   onOpenProfile,
 }: AdminHeaderProps) {
   const initial = (adminName?.trim()?.[0] ?? 'A').toUpperCase();
+  const title =
+    !activeSectionLabel || activeSectionLabel === 'Overview'
+      ? 'Admin Dashboard'
+      : activeSectionLabel;
 
   return (
-    <View className="flex-row items-center justify-between px-4 py-3.5 bg-slate-900 border-b border-slate-800 gap-3">
+    <View className="flex-row items-center justify-between px-4 py-3 bg-white border-b border-slate-200 gap-3">
       <Pressable
         accessibilityLabel="Open Admin Menu"
         onPress={onOpenMenu}
-        className="w-10 h-10 rounded-xl bg-slate-800 border border-slate-700 items-center justify-center active:bg-slate-700"
+        className="w-10 h-10 rounded-xl bg-slate-100 border border-slate-200 items-center justify-center active:bg-slate-200"
       >
-        <Text className="text-base font-bold text-white">☰</Text>
+        <View className="gap-1">
+          <View className="w-4 h-0.5 bg-[#172033] rounded-full" />
+          <View className="w-4 h-0.5 bg-[#172033] rounded-full" />
+          <View className="w-4 h-0.5 bg-[#172033] rounded-full" />
+        </View>
       </Pressable>
 
       <View className="flex-1">
-        <Text className="text-[10px] font-bold uppercase tracking-widest text-blue-300">
-          ResQNow Operations
+        <Text
+          className="text-lg font-heading font-extrabold text-[#172033] tracking-tight"
+          numberOfLines={1}
+        >
+          {title}
         </Text>
-        <Text className="text-lg font-extrabold text-white tracking-tight" numberOfLines={1}>
-          {activeSectionLabel ? `Admin • ${activeSectionLabel}` : 'Admin Console'}
-        </Text>
-        {adminName?.trim() ? (
-          <Text className="text-xs text-slate-300 mt-0.5" numberOfLines={1}>
-            {adminName.trim()}
-          </Text>
-        ) : null}
       </View>
 
       <Pressable
         accessibilityLabel="Admin Profile"
         onPress={onOpenProfile}
-        className="w-10 h-10 rounded-full bg-blue-600 border border-blue-400 items-center justify-center active:bg-blue-700"
+        className="w-10 h-10 rounded-full overflow-hidden border border-emerald-200 items-center justify-center"
       >
-        <Text className="text-sm font-extrabold text-white">{initial}</Text>
+        <Image
+          source={require('../../../assets/images/admin-avatar.jpg')}
+          className="w-10 h-10"
+          resizeMode="cover"
+        />
       </Pressable>
     </View>
   );

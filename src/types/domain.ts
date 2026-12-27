@@ -20,6 +20,6 @@ export type EmergencyRequestStatus =
   | 'cancelled'
   | 'no_ambulance';
 
-export type EmergencyType = 'cardiac' | 'trauma' | 'maternity' | 'general';
+export type EmergencyType = 'cardiac' | 'trauma' | 'maternity' | 'general' | 'stroke' | 'breathing';
 
 export type VehicleType = 'BLS' | 'ALS' | 'ICU';

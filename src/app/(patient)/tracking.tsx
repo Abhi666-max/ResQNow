@@ -66,6 +66,7 @@ export default function PatientTrackingScreen() {
   const initializedSimRef = useRef<boolean>(false);
   const prevAmbulanceRef = useRef<{ lat: number; lng: number } | null>(null);
   const bearingRef = useRef<number>(0);
+  const isExpiringRef = useRef<boolean>(false);
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['patient-request', requestId],
@@ -94,10 +95,15 @@ export default function PatientTrackingScreen() {
   useEffect(() => {
     if (!requestId || data?.request.status !== 'requested') return;
     const id = setInterval(() => {
+      if (isExpiringRef.current) return;
+      isExpiringRef.current = true;
       void expireStaleOfferForRequest(requestId)
         .then(() => refetch())
         .catch(() => {
           // Non-fatal; next interval or Realtime update will reconcile
+        })
+        .finally(() => {
+          isExpiringRef.current = false;
         });
     }, 5000);
     return () => clearInterval(id);
@@ -367,7 +373,7 @@ export default function PatientTrackingScreen() {
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-bgPrimary">
+    <SafeAreaView className="flex-1 bg-slate-50">
       <RoleHeaderBar
         role="patient"
         onSignOut={handleSignOut}
@@ -392,7 +398,7 @@ export default function PatientTrackingScreen() {
             </Text>
             <Pressable
               onPress={() => router.replace('/(patient)')}
-              className="min-h-[48px] bg-bgSurface rounded-xl items-center justify-center mt-4 border border-slate-300"
+              className="min-h-[48px] bg-white rounded-xl items-center justify-center mt-4 border border-slate-200"
             >
               <Text className="text-sm font-semibold text-slate-800">
                 Back to Patient Home
@@ -485,7 +491,7 @@ export default function PatientTrackingScreen() {
 
             {/* Realtime Connection Pill */}
             <View className="absolute top-3 left-3 right-3 flex-row justify-between items-center">
-              <View className="bg-bgSurface/95 rounded-full px-3 py-1.5 border border-slate-200 flex-row items-center gap-2">
+              <View className="bg-white/95 rounded-full px-3 py-1.5 border border-slate-200 flex-row items-center gap-2">
                 <View
                   className={`w-2 h-2 rounded-full ${
                     realtimeStatus === 'connected'
@@ -495,7 +501,7 @@ export default function PatientTrackingScreen() {
                         : 'bg-slate-400'
                   }`}
                 />
-                <Text className="text-xs font-semibold text-slate-800">
+                <Text className="text-xs font-semibold text-slate-900">
                   {realtimeStatus === 'connected'
                     ? 'Live Tracking'
                     : realtimeStatus === 'reconnecting'
@@ -509,7 +515,7 @@ export default function PatientTrackingScreen() {
 
           {/* Bottom Tracking Sheet */}
           <ScrollView
-            className="max-h-[52%] bg-bgPrimary border-t border-slate-200"
+            className="max-h-[52%] bg-slate-50 border-t border-slate-200"
             contentContainerStyle={{ padding: 16, gap: 12 }}
           >
             {data.request.status === 'arrived' ? (
@@ -524,7 +530,7 @@ export default function PatientTrackingScreen() {
             ) : null}
 
             {data.request.status === 'requested' ? (
-              <View className="bg-bgSurface rounded-3xl p-4 border border-slate-200 flex-row items-center gap-3">
+              <View className="bg-white rounded-3xl p-4 border border-slate-200 flex-row items-center gap-3">
                 <ActivityIndicator color="#E11D48" />
                 <View className="flex-1">
                   <Text className="text-base font-bold text-slate-900">
@@ -560,7 +566,7 @@ export default function PatientTrackingScreen() {
             )}
 
             {data.ambulance ? (
-              <View className="bg-bgSurface rounded-2xl p-4 border border-slate-200">
+              <View className="bg-white rounded-2xl p-4 border border-slate-200">
                 <View className="flex-row items-center justify-between">
                   <View>
                     <Text className="text-base font-bold text-slate-900">
@@ -576,7 +582,7 @@ export default function PatientTrackingScreen() {
                 {['assigned', 'en_route', 'arrived', 'in_transit'].includes(data.request.status) ? (
                   <Pressable
                     onPress={() => setChatVisible(true)}
-                    className="min-h-[42px] rounded-xl bg-slate-900 items-center justify-center mt-3"
+                    className="min-h-[42px] rounded-xl bg-white items-center justify-center mt-3"
                   >
                     <Text className="text-xs font-bold text-white">Message Driver</Text>
                   </Pressable>

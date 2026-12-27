@@ -27,6 +27,7 @@ import {
   uploadAndSendVoiceNote,
 } from '@/services/chat';
 import { supabase } from '@/services/supabase';
+import { translateMessageText } from '@/services/translation';
 import { useAuthStore } from '@/stores/authStore';
 import { useDriverPrefsStore } from '@/stores/driverPrefsStore';
 
@@ -182,23 +183,56 @@ export default function DriverChatScreen() {
     }
   };
 
-  const handleTranslate = (msg: TripMessage) => {
+  const handleTranslate = async (msg: TripMessage) => {
+    if (!msg.body || translatedIds[msg.id]) return;
+    const translated = await translateMessageText(msg.body, language);
     setTranslatedIds((prev) => ({
       ...prev,
-      [msg.id]: `Translation (${language.toUpperCase()}) requires a configured translation provider.`,
+      [msg.id]: translated,
     }));
   };
 
+  useEffect(() => {
+    if (!autoTranslateEnabled) return;
+    const pending = messages.filter(
+      (m) =>
+        m.sender_id !== user?.id &&
+        m.message_type !== 'voice' &&
+        Boolean(m.body) &&
+        !translatedIds[m.id]
+    );
+    if (pending.length === 0) return;
+    let cancelled = false;
+    void Promise.all(
+      pending.map(async (m) => {
+        const translated = await translateMessageText(m.body ?? '', language);
+        return [m.id, translated] as const;
+      })
+    ).then((entries) => {
+      if (cancelled) return;
+      setTranslatedIds((prev) => {
+        const next = { ...prev };
+        for (const [id, text] of entries) {
+          next[id] = text;
+        }
+        return next;
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [autoTranslateEnabled, messages, language, user?.id, translatedIds]);
+
   return (
-    <SafeAreaView className="flex-1 bg-bgPrimary">
-      <View className="flex-row items-center justify-between px-4 py-3 bg-bgSurface border-b border-slate-200">
+    <SafeAreaView className="flex-1 bg-slate-50">
+      <View className="flex-row items-center justify-between px-4 py-3 bg-white border-b border-slate-200">
         <Pressable
           onPress={() => (router.canGoBack() ? router.back() : router.replace('/(driver)' as Href))}
           className="min-h-[40px] px-2 justify-center"
         >
-          <Text className="text-sm font-semibold text-info">← Active Trip</Text>
+          <Text className="text-sm font-semibold text-indigo-400">← Active Trip</Text>
         </Pressable>
-        <Text className="text-base font-bold text-slate-900">Trip Chat</Text>
+        <Text className="text-base font-heading font-bold text-slate-900">Trip Chat</Text>
         <View className="w-20" />
       </View>
 
@@ -233,8 +267,8 @@ export default function DriverChatScreen() {
                 <View
                   className={`max-w-[82%] rounded-2xl p-3.5 ${
                     isMine
-                      ? 'self-end bg-slate-900'
-                      : 'self-start bg-bgSurface border border-slate-200'
+                      ? 'self-end bg-info'
+                      : 'self-start bg-white border border-slate-200'
                   }`}
                 >
                   {item.message_type === 'voice' ? (
@@ -245,7 +279,7 @@ export default function DriverChatScreen() {
                       <Text className={`text-xs font-bold ${isMine ? 'text-white' : 'text-slate-900'}`}>
                         {playingId === item.id ? '⏸ Pause Voice Note' : '▶ Play Voice Note'}
                       </Text>
-                      <Text className={`text-[11px] ${isMine ? 'text-slate-300' : 'text-slate-500'}`}>
+                      <Text className={`text-[11px] ${isMine ? 'text-slate-600' : 'text-slate-500'}`}>
                         {Math.max(1, Math.round((item.audio_duration_ms ?? 1000) / 1000))}s
                       </Text>
                     </Pressable>
@@ -254,13 +288,13 @@ export default function DriverChatScreen() {
                       <Text className={`text-sm ${isMine ? 'text-white' : 'text-slate-900'}`}>
                         {item.body}
                       </Text>
-                      {!isMine && (translation || autoTranslateEnabled) ? (
-                        <Text className="text-[11px] text-slate-500 italic border-t border-slate-100 pt-1">
-                          {translation ?? `Auto-translate (${language.toUpperCase()}) requires a configured translation provider.`}
+                      {!isMine && translation ? (
+                        <Text className="text-[11px] text-slate-600 italic border-t border-slate-100 pt-1">
+                          {translation}
                         </Text>
                       ) : null}
                       {!isMine && !translation ? (
-                        <Pressable onPress={() => handleTranslate(item)} className="self-start">
+                        <Pressable onPress={() => void handleTranslate(item)} className="self-start">
                           <Text className="text-[11px] font-semibold text-info">
                             Translate ({language.toUpperCase()})
                           </Text>
@@ -270,7 +304,7 @@ export default function DriverChatScreen() {
                   )}
                   <Text
                     className={`text-[10px] mt-1 ${
-                      isMine ? 'text-slate-300 text-right' : 'text-slate-400'
+                      isMine ? 'text-slate-600 text-right' : 'text-slate-500'
                     }`}
                   >
                     {new Date(item.created_at).toLocaleTimeString([], {
@@ -284,7 +318,7 @@ export default function DriverChatScreen() {
           />
         )}
 
-        <View className="flex-row items-center gap-2 px-4 py-3 bg-bgSurface border-t border-slate-200">
+        <View className="flex-row items-center gap-2 px-4 py-3 bg-white border-t border-slate-200">
           <Pressable
             onPress={() => void handleToggleRecord()}
             disabled={sending}
@@ -302,14 +336,14 @@ export default function DriverChatScreen() {
             onChangeText={setText}
             placeholder="Message patient..."
             placeholderTextColor="#94A3B8"
-            className="flex-1 min-h-[44px] rounded-2xl border border-slate-300 bg-slate-50 px-3.5 text-sm text-slate-900"
+            className="flex-1 min-h-[44px] rounded-2xl border border-slate-200 bg-slate-100 px-3.5 text-sm text-slate-900"
           />
 
           <Pressable
             onPress={() => void handleSendText()}
             disabled={sending || !text.trim()}
             className={`min-h-[44px] px-4 rounded-2xl items-center justify-center ${
-              sending || !text.trim() ? 'bg-slate-300' : 'bg-slate-900'
+              sending || !text.trim() ? 'bg-slate-700' : 'bg-info'
             }`}
           >
             {sending ? (

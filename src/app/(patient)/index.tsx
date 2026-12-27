@@ -2,6 +2,7 @@ import {
   Camera,
   type CameraRef,
   GeoJSONSource,
+  Images,
   Layer,
   Map,
 } from '@maplibre/maplibre-react-native';
@@ -238,20 +239,20 @@ export default function PatientHomeScreen() {
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-bgPrimary">
-      <View className="px-4 py-3 flex-row items-center justify-between bg-bgSurface border-b border-slate-200">
+    <SafeAreaView className="flex-1 bg-slate-50">
+      <View className="px-4 py-3 flex-row items-center justify-between bg-white border-b border-slate-200">
         <View className="flex-row items-center gap-2.5">
           <ResQNowLogo size="sm" />
-          <Text className="text-lg font-extrabold text-slate-900">
+          <Text className="text-lg font-heading font-extrabold text-slate-900">
             Emergency Assistance
           </Text>
         </View>
         <Pressable
           onPress={() => router.push('/(patient)/profile' as Href)}
           accessibilityLabel="Open Profile"
-          className="w-10 h-10 rounded-full bg-slate-100 border border-slate-200 items-center justify-center active:bg-slate-200"
+          className="w-10 h-10 rounded-full bg-info border border-indigo-400 items-center justify-center active:opacity-80"
         >
-          <Text className="text-sm font-bold text-slate-800">
+          <Text className="text-sm font-bold text-white">
             {(profile?.full_name?.[0] ?? user?.email?.[0] ?? 'U').toUpperCase()}
           </Text>
         </Pressable>
@@ -263,6 +264,7 @@ export default function PatientHomeScreen() {
           <Map
             style={{ flex: 1 }}
             mapStyle={OPENFREEMAP_STYLE_URL}
+            compass={false}
             onPress={(e) => {
               const lngLat = e.nativeEvent?.lngLat;
               if (lngLat && lngLat.length === 2) {
@@ -274,7 +276,7 @@ export default function PatientHomeScreen() {
               ref={cameraRef}
               initialViewState={{
                 center: [coords.lng, coords.lat],
-                zoom: 13.5,
+                zoom: 15.2,
               }}
             />
 
@@ -291,20 +293,18 @@ export default function PatientHomeScreen() {
               />
             </GeoJSONSource>
 
+            <Images images={{ ambulance: require('../../../assets/images/ambulance-top.png') }} />
+
             <GeoJSONSource id="nearby-ambulances-source" data={ambulancesGeoJson}>
               <Layer
                 id="nearby-ambulances-layer"
-                type="circle"
-                paint={{
-                  'circle-radius': 8,
-                  'circle-color': [
-                    'case',
-                    ['==', ['get', 'is_simulated'], 1],
-                    '#7C3AED',
-                    '#10B981',
-                  ],
-                  'circle-stroke-width': 2,
-                  'circle-stroke-color': '#FFFFFF',
+                type="symbol"
+                layout={{
+                  'icon-image': 'ambulance',
+                  'icon-size': 0.16,
+                  'icon-anchor': 'center',
+                  'icon-allow-overlap': true,
+                  'icon-ignore-placement': true,
                 }}
               />
             </GeoJSONSource>
@@ -315,7 +315,7 @@ export default function PatientHomeScreen() {
             pointerEvents="box-none"
             className="absolute top-3 left-3 right-3"
           >
-            <View className="bg-bgSurface/95 rounded-2xl px-3.5 py-2.5 border border-slate-200 flex-row items-center justify-between">
+            <View className="bg-white/95 rounded-2xl px-3.5 py-2.5 border border-slate-200 flex-row items-center justify-between">
               <View className="flex-1 pr-2">
                 <Text className="text-xs font-semibold text-slate-900">
                   {getStatusTitle()}
@@ -356,21 +356,21 @@ export default function PatientHomeScreen() {
 
         {/* Bottom Action Sheet */}
         <ScrollView
-          className="max-h-[46%] bg-bgSurface border-t border-slate-200 rounded-t-3xl"
+          className="max-h-[46%] bg-white border-t border-slate-200 rounded-t-3xl"
           contentContainerStyle={{ padding: 16, gap: 14 }}
         >
 
           {/* Pickup Location Selector Card */}
-          <View className="flex-row items-center justify-between bg-blue-50 rounded-2xl p-3.5 border border-blue-200">
+          <View className="flex-row items-center justify-between bg-[#E9EEF5] rounded-2xl p-3.5 border border-[#D5DDE8]">
             <View className="flex-1 pr-2">
-              <Text className="text-xs font-semibold uppercase tracking-wider text-blue-900">
+              <Text className="text-xs font-bold uppercase tracking-wider text-info">
                 {locationStatus === 'demo'
                   ? 'Demo Pickup Location'
                   : locationStatus === 'manual'
                     ? 'Manual Pickup Location'
                     : 'GPS Pickup Location'}
               </Text>
-              <Text className="text-xs text-slate-700 mt-0.5">
+              <Text className="text-xs font-semibold text-[#172033] mt-0.5">
                 {locationLabel ? `${locationLabel} • ` : ''}
                 {hasFix
                   ? `${coords.lat.toFixed(4)}, ${coords.lng.toFixed(4)}`
@@ -388,11 +388,11 @@ export default function PatientHomeScreen() {
           {/* Emergency Type Selection */}
           <View>
             <View className="flex-row items-center justify-between mb-1.5">
-              <Text className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              <Text className="text-xs font-semibold uppercase tracking-wider text-slate-600">
                 Emergency Type
               </Text>
               <Pressable onPress={() => setHospitalVerifyVisible(true)}>
-                <Text className="text-xs font-semibold text-info">
+                <Text className="text-xs font-semibold text-indigo-400">
                   Nearby Hospitals
                 </Text>
               </Pressable>
@@ -455,19 +455,19 @@ export default function PatientHomeScreen() {
         animationType="fade"
         onRequestClose={() => (dispatching ? undefined : setConfirmSosVisible(false))}
       >
-        <View className="flex-1 bg-slate-950/65 justify-end sm:justify-center p-4">
+        <View className="flex-1 bg-slate-50/65 justify-end sm:justify-center p-4">
           <View className="bg-white rounded-3xl overflow-hidden border border-slate-200 shadow-2xl">
-            <View className="bg-slate-900 px-5 pt-5 pb-4 flex-row items-start justify-between">
+            <View className="bg-white px-5 pt-5 pb-4 flex-row items-start justify-between">
               <View className="flex-1 pr-3">
                 <View className="self-start rounded-full bg-emergency/20 border border-emergency/40 px-2.5 py-0.5 mb-2">
-                  <Text className="text-[10px] font-extrabold uppercase tracking-widest text-rose-300">
+                  <Text className="text-[10px] font-extrabold uppercase tracking-widest text-emergencyDark">
                     Emergency Dispatch
                   </Text>
                 </View>
-                <Text className="text-xl font-extrabold text-white tracking-tight">
+                <Text className="text-xl font-heading font-extrabold text-slate-900 tracking-tight">
                   Confirm SOS Request
                 </Text>
-                <Text className="text-xs text-slate-300 mt-0.5">
+                <Text className="text-xs text-slate-600 mt-0.5">
                   Nearest available ambulance will be notified immediately.
                 </Text>
               </View>
@@ -475,15 +475,15 @@ export default function PatientHomeScreen() {
                 accessibilityLabel="Close confirmation"
                 onPress={() => setConfirmSosVisible(false)}
                 disabled={dispatching}
-                className="w-9 h-9 rounded-full bg-slate-800 items-center justify-center"
+                className="w-9 h-9 rounded-full bg-slate-100 items-center justify-center"
               >
-                <Text className="text-xs font-bold text-slate-200">✕</Text>
+                <Text className="text-xs font-bold text-slate-700">✕</Text>
               </Pressable>
             </View>
 
             <View className="p-5 gap-4">
-              <View className="rounded-2xl bg-slate-50 border border-slate-200 p-4 gap-3">
-                <View className="flex-row items-center justify-between pb-2.5 border-b border-slate-200/80">
+              <View className="rounded-2xl bg-slate-100 border border-slate-200 p-4 gap-3">
+                <View className="flex-row items-center justify-between pb-2.5 border-b border-slate-200">
                   <Text className="text-xs font-semibold uppercase tracking-wider text-slate-500">
                     Emergency Type
                   </Text>
@@ -536,16 +536,6 @@ export default function PatientHomeScreen() {
           </View>
         </View>
       </Modal>
-
-      {/* Bottom Navigation (Home) */}
-      <View className="flex-row bg-bgSurface border-t border-slate-200 px-4 py-2">
-        <Pressable
-          accessibilityLabel="Home"
-          className="flex-1 min-h-[44px] items-center justify-center"
-        >
-          <Text className="text-xl text-emergency">⌂</Text>
-        </Pressable>
-      </View>
     </SafeAreaView>
   );
 }

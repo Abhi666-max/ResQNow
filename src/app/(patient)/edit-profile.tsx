@@ -103,16 +103,16 @@ export default function PatientEditProfileScreen() {
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-bgPrimary">
+    <SafeAreaView className="flex-1 bg-slate-50">
       <KeyboardAvoidingView
         className="flex-1"
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
-        <View className="flex-row items-center justify-between px-4 py-3 bg-bgSurface border-b border-slate-200">
+        <View className="flex-row items-center justify-between px-4 py-3 bg-white border-b border-slate-200">
           <Pressable onPress={() => router.back()} className="min-h-[40px] px-2 justify-center">
-            <Text className="text-sm font-semibold text-info">Back</Text>
+            <Text className="text-sm font-semibold text-indigo-400">← Back</Text>
           </Pressable>
-          <Text className="text-base font-bold text-slate-900">Edit Profile & Medical</Text>
+          <Text className="text-base font-heading font-bold text-slate-900">Edit Profile & Medical</Text>
           <View className="w-12" />
         </View>
 
@@ -131,7 +131,7 @@ export default function PatientEditProfileScreen() {
             </View>
           ) : null}
 
-          <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200 gap-3">
+          <View className="bg-white rounded-3xl p-5 border border-slate-200 gap-3">
             <Text className="text-xs font-semibold uppercase tracking-wider text-slate-500">
               Basic Information
             </Text>
@@ -172,7 +172,7 @@ export default function PatientEditProfileScreen() {
             </View>
           </View>
 
-          <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200 gap-3">
+          <View className="bg-white rounded-3xl p-5 border border-slate-200 gap-3">
             <Text className="text-xs font-semibold uppercase tracking-wider text-slate-500">
               Medical Information (Private)
             </Text>
@@ -189,7 +189,7 @@ export default function PatientEditProfileScreen() {
                       className={`px-3 py-1.5 rounded-full border ${
                         selected
                           ? 'bg-emergency border-emergency'
-                          : 'bg-slate-50 border-slate-200'
+                          : 'bg-slate-100 border-slate-200'
                       }`}
                     >
                       <Text
@@ -248,7 +248,7 @@ export default function PatientEditProfileScreen() {
             </View>
           </View>
 
-          <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200 gap-3">
+          <View className="bg-white rounded-3xl p-5 border border-slate-200 gap-3">
             <Text className="text-xs font-semibold uppercase tracking-wider text-slate-500">
               Emergency Contact (Optional)
             </Text>
@@ -270,7 +270,7 @@ export default function PatientEditProfileScreen() {
           <Pressable
             onPress={() => void handleSave()}
             disabled={saving}
-            className="min-h-[52px] rounded-2xl bg-emergency items-center justify-center mb-4"
+            className="min-h-[52px] rounded-2xl bg-info items-center justify-center mb-4 shadow-lg"
           >
             {saving ? (
               <ActivityIndicator color="#FFFFFF" />

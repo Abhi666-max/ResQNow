@@ -12,51 +12,57 @@ const LANGUAGES: Array<{ code: AppLanguage; label: string }> = [
 
 export default function DriverSettingsScreen() {
   const router = useRouter();
-  const language = useDriverPrefsStore((s) => s.language);
-  const setLanguage = useDriverPrefsStore((s) => s.setLanguage);
+  const spokenLanguages = useDriverPrefsStore((s) => s.spokenLanguages);
+  const toggleSpokenLanguage = useDriverPrefsStore((s) => s.toggleSpokenLanguage);
   const inAppAlertsEnabled = useDriverPrefsStore((s) => s.inAppAlertsEnabled);
   const setInAppAlertsEnabled = useDriverPrefsStore((s) => s.setInAppAlertsEnabled);
 
   return (
-    <SafeAreaView className="flex-1 bg-bgPrimary">
-      <View className="flex-row items-center justify-between px-4 py-3 bg-bgSurface border-b border-slate-200">
+    <SafeAreaView className="flex-1 bg-slate-50">
+      <View className="flex-row items-center justify-between px-4 py-3 bg-white border-b border-slate-200">
         <Pressable onPress={() => router.back()} className="min-h-[40px] px-2 justify-center">
           <Text className="text-sm font-semibold text-info">← Back</Text>
         </Pressable>
-        <Text className="text-base font-bold text-slate-900">Driver Settings</Text>
+        <Text className="text-base font-heading font-bold text-slate-900">Driver Settings</Text>
         <View className="w-12" />
       </View>
 
       <ScrollView contentContainerStyle={{ padding: 16, gap: 16 }}>
-        <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200 gap-3">
+        <View className="bg-white rounded-3xl p-5 border border-slate-200 gap-3">
           <Text className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-            Language Preference
+            Languages Spoken
           </Text>
-          {LANGUAGES.map((lang) => (
-            <Pressable
-              key={lang.code}
-              onPress={() => setLanguage(lang.code)}
-              className={`min-h-[46px] px-4 rounded-2xl border flex-row items-center justify-between ${
-                language === lang.code
-                  ? 'bg-slate-900 border-slate-900'
-                  : 'bg-slate-50 border-slate-200'
-              }`}
-            >
-              <Text
-                className={`text-sm font-semibold ${
-                  language === lang.code ? 'text-white' : 'text-slate-800'
+          <Text className="text-xs text-slate-500">
+            Select all languages you can speak with patients
+          </Text>
+          {LANGUAGES.map((lang) => {
+            const selected = spokenLanguages.includes(lang.code);
+            return (
+              <Pressable
+                key={lang.code}
+                onPress={() => toggleSpokenLanguage(lang.code)}
+                className={`min-h-[46px] px-4 rounded-2xl border flex-row items-center justify-between ${
+                  selected
+                    ? 'bg-emerald-50 border-emerald-600'
+                    : 'bg-slate-100 border-slate-200'
                 }`}
               >
-                {lang.label}
-              </Text>
-              {language === lang.code ? (
-                <Text className="text-xs font-bold text-emerald-400">Selected</Text>
-              ) : null}
-            </Pressable>
-          ))}
+                <Text
+                  className={`text-sm font-semibold ${
+                    selected ? 'text-emerald-900' : 'text-slate-700'
+                  }`}
+                >
+                  {lang.label}
+                </Text>
+                {selected ? (
+                  <Text className="text-xs font-bold text-emerald-700">✓ Selected</Text>
+                ) : null}
+              </Pressable>
+            );
+          })}
         </View>
 
-        <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200 flex-row items-center justify-between">
+        <View className="bg-white rounded-3xl p-5 border border-slate-200 flex-row items-center justify-between">
           <View className="flex-1 pr-3">
             <Text className="text-sm font-bold text-slate-900">
               In-App Dispatch Alerts
@@ -65,12 +71,17 @@ export default function DriverSettingsScreen() {
               Foreground popup for incoming dispatch offers
             </Text>
           </View>
-          <Switch value={inAppAlertsEnabled} onValueChange={setInAppAlertsEnabled} />
+          <Switch
+            value={inAppAlertsEnabled}
+            onValueChange={setInAppAlertsEnabled}
+            trackColor={{ false: '#CBD5E1', true: '#10B981' }}
+            thumbColor="#FFFFFF"
+          />
         </View>
 
         <Pressable
           onPress={() => router.push('/(driver)/profile' as Href)}
-          className="bg-bgSurface rounded-2xl p-4 border border-slate-200 flex-row items-center justify-between"
+          className="bg-white rounded-2xl p-4 border border-slate-200 flex-row items-center justify-between"
         >
           <Text className="text-sm font-bold text-slate-900">Driver Profile</Text>
           <Text className="text-sm font-bold text-info">›</Text>

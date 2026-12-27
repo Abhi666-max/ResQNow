@@ -7,10 +7,12 @@ interface EmergencyTypeChipsProps {
 }
 
 const EMERGENCY_OPTIONS: Array<{ type: EmergencyType; label: string }> = [
-  { type: 'general', label: 'General' },
-  { type: 'cardiac', label: 'Cardiac' },
+  { type: 'general', label: 'General Medical Emergency' },
+  { type: 'cardiac', label: 'Cardiac Emergency' },
   { type: 'trauma', label: 'Accident / Trauma' },
-  { type: 'maternity', label: 'Maternity' },
+  { type: 'stroke', label: 'Stroke' },
+  { type: 'breathing', label: 'Breathing Difficulty' },
+  { type: 'maternity', label: 'Maternity Emergency' },
 ];
 
 export function EmergencyTypeChips({ selected, onSelect }: EmergencyTypeChipsProps) {

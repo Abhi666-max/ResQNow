@@ -2,11 +2,13 @@ export const RESQNOW_THEME = {
   brand: {
     emergency: '#E11D48',
     emergencyDark: '#BE123C',
-    navy: '#0F172A',
+    navy: '#0B1120',
     slate: '#334155',
     surface: '#FFFFFF',
-    canvas: '#F8FAFC',
+    canvas: '#F1F5F9',
     border: '#E2E8F0',
+    indigo: '#4F46E5',
+    teal: '#0D9488',
   },
   roles: {
     patient: {

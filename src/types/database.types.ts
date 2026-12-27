@@ -13,6 +13,54 @@ export type Database = {
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;
     Tables: {
+      dispatch_offers: {
+        Row: {
+          id: string;
+          request_id: string;
+          ambulance_id: string;
+          status: string;
+          offered_at: string;
+          expires_at: string;
+          responded_at: string | null;
+          reason: string | null;
+        };
+        Insert: {
+          id?: string;
+          request_id: string;
+          ambulance_id: string;
+          status?: string;
+          offered_at?: string;
+          expires_at?: string;
+          responded_at?: string | null;
+          reason?: string | null;
+        };
+        Update: {
+          id?: string;
+          request_id?: string;
+          ambulance_id?: string;
+          status?: string;
+          offered_at?: string;
+          expires_at?: string;
+          responded_at?: string | null;
+          reason?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'dispatch_offers_request_id_fkey';
+            columns: ['request_id'];
+            isOneToOne: false;
+            referencedRelation: 'emergency_requests';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'dispatch_offers_ambulance_id_fkey';
+            columns: ['ambulance_id'];
+            isOneToOne: false;
+            referencedRelation: 'ambulances';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       profiles: {
         Row: {
           id: string;
@@ -102,6 +150,62 @@ export type Database = {
       get_my_role: {
         Args: Record<string, never>;
         Returns: UserRole | null;
+      };
+      admin_create_ambulance: {
+        Args: {
+          p_vehicle_number: string;
+          p_vehicle_type: string;
+          p_lat: number;
+          p_lng: number;
+          p_driver_name?: string;
+          p_is_simulated?: boolean;
+        };
+        Returns: Record<string, unknown>;
+      };
+      admin_update_ambulance: {
+        Args: {
+          p_ambulance_id: string;
+          p_vehicle_number: string;
+          p_vehicle_type: string;
+          p_lat: number;
+          p_lng: number;
+        };
+        Returns: Record<string, unknown>;
+      };
+      admin_assign_driver_to_ambulance: {
+        Args: {
+          p_ambulance_id: string;
+          p_driver_id?: string | null;
+        };
+        Returns: Record<string, unknown>;
+      };
+      admin_create_hospital: {
+        Args: {
+          p_name: string;
+          p_branch_address: string;
+          p_lat: number;
+          p_lng: number;
+          p_capabilities: string[];
+          p_verification_source?: string;
+        };
+        Returns: Record<string, unknown>;
+      };
+      admin_update_hospital: {
+        Args: {
+          p_hospital_id: string;
+          p_name: string;
+          p_branch_address: string;
+          p_lat: number;
+          p_lng: number;
+          p_capabilities: string[];
+        };
+        Returns: Record<string, unknown>;
+      };
+      admin_retry_dispatch: {
+        Args: {
+          p_request_id: string;
+        };
+        Returns: Record<string, unknown>;
       };
       create_and_dispatch_request: {
         Args: {
@@ -194,6 +298,13 @@ export type Database = {
       accept_dispatch_offer: {
         Args: {
           p_offer_id: string;
+        };
+        Returns: Record<string, unknown>;
+      };
+      admin_set_ambulance_active: {
+        Args: {
+          p_ambulance_id: string;
+          p_is_active: boolean;
         };
         Returns: Record<string, unknown>;
       };

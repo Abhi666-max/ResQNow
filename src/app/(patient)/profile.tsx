@@ -3,7 +3,6 @@ import { type Href, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { RoleHeaderBar } from '@/components/RoleHeaderBar';
 import { type EmergencyRequestRow, fetchPatientRequestHistory } from '@/services/dispatch';
 import { useAuthStore } from '@/stores/authStore';
 
@@ -43,19 +42,24 @@ export default function PatientProfileScreen() {
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-bgPrimary">
-      <RoleHeaderBar
-        role="patient"
-        onSignOut={handleSignOut}
-        isSigningOut={signingOut}
-      />
+    <SafeAreaView className="flex-1 bg-slate-50">
+      <View className="flex-row items-center justify-between px-4 py-3 bg-[#E9EEF5] border-b border-[#D5DDE8]">
+        <Pressable
+          onPress={() => router.back()}
+          className="min-h-[38px] px-2 justify-center"
+        >
+          <Text className="text-sm font-semibold text-info">← Back</Text>
+        </Pressable>
+        <Text className="text-base font-heading font-bold text-[#172033]">Profile</Text>
+        <View className="w-12" />
+      </View>
 
       <ScrollView contentContainerStyle={{ padding: 16, gap: 16 }}>
-        <View className="bg-bgSurface rounded-3xl p-6 border border-slate-200 items-center">
-          <View className="w-16 h-16 rounded-full bg-emergency items-center justify-center mb-3">
-            <Text className="text-xl font-extrabold text-white">{initials}</Text>
+        <View className="bg-white rounded-3xl p-6 border border-slate-200 items-center">
+          <View className="w-16 h-16 rounded-full bg-info items-center justify-center mb-3">
+            <Text className="text-xl font-heading font-extrabold text-white">{initials}</Text>
           </View>
-          <Text className="text-xl font-bold text-slate-900">
+          <Text className="text-xl font-heading font-bold text-slate-900">
             {profile?.full_name || 'Your Profile'}
           </Text>
           {user?.email ? (
@@ -66,7 +70,7 @@ export default function PatientProfileScreen() {
           ) : null}
         </View>
 
-        <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200 gap-3">
+        <View className="bg-white rounded-3xl p-5 border border-slate-200 gap-3">
           <Text className="text-xs font-semibold uppercase tracking-wider text-slate-500">
             Basic Information
           </Text>
@@ -90,7 +94,7 @@ export default function PatientProfileScreen() {
           </View>
         </View>
 
-        <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200 gap-3">
+        <View className="bg-white rounded-3xl p-5 border border-slate-200 gap-3">
           <Text className="text-xs font-semibold uppercase tracking-wider text-slate-500">
             Medical Information
           </Text>
@@ -127,7 +131,7 @@ export default function PatientProfileScreen() {
           </View>
         </View>
 
-        <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200 gap-3">
+        <View className="bg-white rounded-3xl p-5 border border-slate-200 gap-3">
           <Text className="text-xs font-semibold uppercase tracking-wider text-slate-500">
             Emergency Contact
           </Text>
@@ -146,13 +150,13 @@ export default function PatientProfileScreen() {
 
           <Pressable
             onPress={() => router.push('/(patient)/edit-profile' as Href)}
-            className="min-h-[48px] rounded-2xl bg-slate-900 items-center justify-center mt-2"
+            className="min-h-[48px] rounded-2xl bg-info items-center justify-center mt-2"
           >
             <Text className="text-sm font-bold text-white">Edit Profile & Medical Info</Text>
           </Pressable>
         </View>
 
-        <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200 gap-2.5">
+        <View className="bg-white rounded-3xl p-5 border border-slate-200 gap-2.5">
           <Text className="text-xs font-semibold uppercase tracking-wider text-slate-500">
             Recent Trips
           </Text>
@@ -171,7 +175,7 @@ export default function PatientProfileScreen() {
                 onPress={() =>
                   router.push(`/(patient)/tracking?requestId=${trip.id}` as Href)
                 }
-                className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2.5 flex-row items-center justify-between active:bg-slate-100"
+                className="rounded-xl bg-slate-100 border border-slate-200 px-3 py-2.5 flex-row items-center justify-between active:bg-slate-100"
               >
                 <View className="flex-1 pr-2">
                   <Text className="text-xs font-bold text-slate-800 uppercase">
@@ -199,23 +203,6 @@ export default function PatientProfileScreen() {
           </Text>
         </Pressable>
       </ScrollView>
-
-      {/* Bottom Navigation (Icon-Only) */}
-      <View className="flex-row bg-bgSurface border-t border-slate-200 px-4 py-2">
-        <Pressable
-          accessibilityLabel="Home"
-          onPress={() => router.replace('/(patient)' as Href)}
-          className="flex-1 min-h-[44px] items-center justify-center"
-        >
-          <Text className="text-xl text-slate-400">⌂</Text>
-        </Pressable>
-        <Pressable
-          accessibilityLabel="Profile"
-          className="flex-1 min-h-[44px] items-center justify-center"
-        >
-          <Text className="text-lg text-emergency">👤</Text>
-        </Pressable>
-      </View>
     </SafeAreaView>
   );
 }

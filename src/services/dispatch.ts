@@ -10,6 +10,8 @@ export interface DispatchResponse {
   assigned: boolean;
   request_id: string | null;
   ambulance_id: string | null;
+  offer_id?: string | null;
+  offer_count?: number;
   status: EmergencyRequestStatus | string;
   distance_meters: number | null;
   is_simulated: boolean;
@@ -128,22 +130,29 @@ export async function fetchPatientRequestHistory(
 }
 
 export async function expireStaleOfferForRequest(requestId: string): Promise<void> {
-  const { data } = await supabase
-    .from('dispatch_offers' as never)
+  const { data, error: queryError } = await supabase
+    .from('dispatch_offers')
     .select('id, expires_at')
     .eq('request_id', requestId)
     .eq('status', 'pending')
-    .lte('expires_at', new Date().toISOString())
-    .limit(1)
-    .maybeSingle();
+    .lte('expires_at', new Date().toISOString());
 
-  const row = data as { id?: string } | null;
-  if (!row?.id) return;
+  if (queryError) {
+    throw new Error(`Unable to fetch expired offers: ${queryError.message}`);
+  }
 
-  await supabase.rpc('reject_or_expire_dispatch_offer', {
-    p_offer_id: row.id,
-    p_reason: 'OFFER_EXPIRED',
-  });
+  const rows = data ?? [];
+  for (const row of rows) {
+    if (!row?.id) continue;
+    const { error: rpcError } = await supabase.rpc('reject_or_expire_dispatch_offer', {
+      p_offer_id: row.id,
+      p_reason: 'OFFER_EXPIRED',
+    });
+
+    if (rpcError) {
+      throw new Error(`Unable to expire offer ${row.id}: ${rpcError.message}`);
+    }
+  }
 }
 
 export interface SelectedHospital {

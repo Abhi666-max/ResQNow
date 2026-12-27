@@ -4,7 +4,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 export interface AdminNavItem<T extends string> {
   key: T;
   label: string;
-  icon?: string;
 }
 
 interface AdminNavigationProps<T extends string> {
@@ -29,23 +28,18 @@ export function AdminNavigation<T extends string>({
       animationType="fade"
       onRequestClose={onClose}
     >
-      <View className="flex-1 flex-row bg-slate-950/60">
-        <SafeAreaView className="w-[280px] max-w-[82%] h-full bg-slate-900 border-r border-slate-800">
-          <View className="flex-row items-center justify-between px-5 py-4 border-b border-slate-800">
-            <View>
-              <Text className="text-[10px] font-bold uppercase tracking-widest text-blue-300">
-                ResQNow
-              </Text>
-              <Text className="text-base font-extrabold text-white">
-                Admin Console
-              </Text>
-            </View>
+      <View className="flex-1 flex-row bg-black/40">
+        <SafeAreaView className="w-[280px] max-w-[82%] h-full bg-white border-r border-slate-200">
+          <View className="flex-row items-center justify-between px-5 py-4 border-b border-slate-200">
+            <Text className="text-base font-heading font-extrabold text-[#172033]">
+              Navigation
+            </Text>
             <Pressable
               accessibilityLabel="Close Admin Menu"
               onPress={onClose}
-              className="w-9 h-9 rounded-xl bg-slate-800 items-center justify-center"
+              className="px-3 h-9 rounded-xl bg-slate-100 border border-slate-200 items-center justify-center"
             >
-              <Text className="text-xs font-bold text-slate-200">✕</Text>
+              <Text className="text-xs font-bold text-[#475569]">Close</Text>
             </Pressable>
           </View>
 
@@ -59,16 +53,15 @@ export function AdminNavigation<T extends string>({
                     onSelect(item.key);
                     onClose();
                   }}
-                  className={`min-h-[46px] px-4 rounded-2xl flex-row items-center gap-3 ${
-                    active ? 'bg-blue-600' : 'bg-transparent active:bg-slate-800'
+                  className={`min-h-[44px] px-4 rounded-xl flex-row items-center ${
+                    active
+                      ? 'bg-emerald-50 border border-emerald-200'
+                      : 'bg-transparent active:bg-slate-100'
                   }`}
                 >
-                  <Text className="text-sm text-slate-200">
-                    {item.icon ?? '•'}
-                  </Text>
                   <Text
                     className={`text-sm font-bold flex-1 ${
-                      active ? 'text-white' : 'text-slate-300'
+                      active ? 'text-emerald-800' : 'text-[#475569]'
                     }`}
                   >
                     {item.label}

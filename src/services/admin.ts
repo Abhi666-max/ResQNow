@@ -129,10 +129,10 @@ export async function toggleAmbulanceActive(
   ambulanceId: string,
   isActive: boolean
 ): Promise<void> {
-  const { error } = await supabase
-    .from('ambulances')
-    .update({ is_active: isActive } as never)
-    .eq('id', ambulanceId);
+  const { error } = await supabase.rpc('admin_set_ambulance_active', {
+    p_ambulance_id: ambulanceId,
+    p_is_active: isActive,
+  });
 
   if (error) {
     throw new Error(`Unable to update ambulance: ${error.message}`);
@@ -140,9 +140,9 @@ export async function toggleAmbulanceActive(
 }
 
 export async function adminRetryDispatch(requestId: string): Promise<void> {
-  const { error } = await supabase.rpc('admin_retry_dispatch' as never, {
+  const { error } = await supabase.rpc('admin_retry_dispatch', {
     p_request_id: requestId,
-  } as never);
+  });
   if (error) {
     throw new Error(`Unable to retry dispatch: ${error.message}`);
   }
@@ -154,14 +154,33 @@ export async function adminCreateAmbulance(params: {
   lat: number;
   lng: number;
 }): Promise<void> {
-  const { error } = await supabase.rpc('admin_create_ambulance' as never, {
+  const { error } = await supabase.rpc('admin_create_ambulance', {
     p_vehicle_number: params.vehicleNumber,
     p_vehicle_type: params.vehicleType,
     p_lat: params.lat,
     p_lng: params.lng,
-  } as never);
+  });
   if (error) {
     throw new Error(`Unable to create ambulance: ${error.message}`);
+  }
+}
+
+export async function adminUpdateAmbulance(params: {
+  ambulanceId: string;
+  vehicleNumber: string;
+  vehicleType: 'BLS' | 'ALS' | 'ICU';
+  lat: number;
+  lng: number;
+}): Promise<void> {
+  const { error } = await supabase.rpc('admin_update_ambulance', {
+    p_ambulance_id: params.ambulanceId,
+    p_vehicle_number: params.vehicleNumber,
+    p_vehicle_type: params.vehicleType,
+    p_lat: params.lat,
+    p_lng: params.lng,
+  });
+  if (error) {
+    throw new Error(`Unable to update ambulance: ${error.message}`);
   }
 }
 
@@ -172,15 +191,36 @@ export async function adminCreateHospital(params: {
   lng: number;
   capabilities: string[];
 }): Promise<void> {
-  const { error } = await supabase.rpc('admin_create_hospital' as never, {
+  const { error } = await supabase.rpc('admin_create_hospital', {
     p_name: params.name,
     p_branch_address: params.branchAddress,
     p_lat: params.lat,
     p_lng: params.lng,
     p_capabilities: params.capabilities,
-  } as never);
+  });
   if (error) {
     throw new Error(`Unable to create hospital: ${error.message}`);
+  }
+}
+
+export async function adminUpdateHospital(params: {
+  hospitalId: string;
+  name: string;
+  branchAddress: string;
+  lat: number;
+  lng: number;
+  capabilities: string[];
+}): Promise<void> {
+  const { error } = await supabase.rpc('admin_update_hospital', {
+    p_hospital_id: params.hospitalId,
+    p_name: params.name,
+    p_branch_address: params.branchAddress,
+    p_lat: params.lat,
+    p_lng: params.lng,
+    p_capabilities: params.capabilities,
+  });
+  if (error) {
+    throw new Error(`Unable to update hospital: ${error.message}`);
   }
 }
 
@@ -188,10 +228,10 @@ export async function adminAssignDriverToAmbulance(
   ambulanceId: string,
   driverId: string | null
 ): Promise<void> {
-  const { error } = await supabase.rpc('admin_assign_driver_to_ambulance' as never, {
+  const { error } = await supabase.rpc('admin_assign_driver_to_ambulance', {
     p_ambulance_id: ambulanceId,
     p_driver_id: driverId,
-  } as never);
+  });
   if (error) {
     throw new Error(`Unable to assign driver: ${error.message}`);
   }

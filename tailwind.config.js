@@ -4,15 +4,19 @@ module.exports = {
   presets: [require('nativewind/preset')],
   theme: {
     extend: {
+      fontFamily: {
+        heading: ['Sora_700Bold', 'System'],
+        sans: ['PlusJakartaSans_400Regular', 'System'],
+      },
       colors: {
-        bgPrimary: '#F8FAFC',
+        bgPrimary: '#F1F5F9',
         bgSurface: '#FFFFFF',
-        bgConsole: '#0F172A',
+        bgConsole: '#0B1120',
         emergency: '#E11D48',
         emergencyDark: '#BE123C',
-        available: '#10B981',
+        available: '#0D9488',
         enRoute: '#F59E0B',
-        info: '#2563EB',
+        info: '#4F46E5',
         offline: '#64748B',
         simulated: '#7C3AED',
       },

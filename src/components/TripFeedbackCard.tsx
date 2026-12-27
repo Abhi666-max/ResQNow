@@ -89,13 +89,13 @@ export function TripFeedbackCard({
   };
 
   return (
-    <View className="rounded-2xl bg-slate-50 border border-slate-200 p-4 gap-3">
+    <View className="rounded-2xl bg-slate-900 border border-slate-800 p-4 gap-3 shadow-lg">
       <View className="flex-row items-center justify-between">
-        <Text className="text-xs font-bold uppercase tracking-wider text-slate-600">
+        <Text className="text-xs font-heading font-bold uppercase tracking-wider text-slate-200">
           Rate Your Driver
         </Text>
         <Pressable onPress={() => setSkipped(true)}>
-          <Text className="text-xs font-semibold text-slate-500">Skip</Text>
+          <Text className="text-xs font-semibold text-slate-400">Skip</Text>
         </Pressable>
       </View>
 
@@ -127,7 +127,7 @@ export function TripFeedbackCard({
       />
 
       <View className="flex-row items-center justify-between">
-        <Text className="text-xs font-medium text-slate-700">Submit anonymously</Text>
+        <Text className="text-xs font-medium text-slate-300">Submit anonymously</Text>
         <Switch
           value={isAnonymous}
           onValueChange={setIsAnonymous}
@@ -140,7 +140,7 @@ export function TripFeedbackCard({
       <Pressable
         onPress={() => void handleSubmit()}
         disabled={submitting}
-        className="min-h-[44px] rounded-xl bg-slate-900 items-center justify-center"
+        className="min-h-[44px] rounded-xl bg-info items-center justify-center"
       >
         {submitting ? (
           <ActivityIndicator color="#FFFFFF" />

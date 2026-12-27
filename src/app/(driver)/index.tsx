@@ -341,10 +341,10 @@ export default function DriverHomeScreen() {
   const isOnline = ambulance?.driver_availability === 'online';
 
   return (
-    <SafeAreaView className="flex-1 bg-bgPrimary">
-      <View className="flex-row items-center justify-between px-4 py-3 bg-bgSurface border-b border-slate-200">
+    <SafeAreaView className="flex-1 bg-slate-50">
+      <View className="flex-row items-center justify-between px-4 py-3 bg-white border-b border-slate-200">
         <View className="flex-row items-center gap-2.5">
-          <Text className="text-lg font-extrabold text-slate-900">
+          <Text className="text-lg font-heading font-extrabold text-slate-900">
             {t.driverConsole}
           </Text>
           <View
@@ -366,7 +366,7 @@ export default function DriverHomeScreen() {
           <Pressable
             accessibilityLabel="Driver Profile"
             onPress={() => router.push('/(driver)/profile' as Href)}
-            className="w-10 h-10 rounded-full bg-slate-900 items-center justify-center"
+            className="w-10 h-10 rounded-full bg-info items-center justify-center shadow-sm"
           >
             <Text className="text-sm font-extrabold text-white">
               {(profile?.full_name?.[0] ?? user?.email?.[0] ?? 'D').toUpperCase()}
@@ -384,99 +384,170 @@ export default function DriverHomeScreen() {
           />
         }
       >
-        <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200 gap-4">
+        {/* 1. Driver Welcome & Availability Status */}
+        <View className="bg-white rounded-3xl p-5 border border-slate-200 gap-4">
           <View className="flex-row items-center justify-between">
             <View className="flex-1 pr-3">
-              <Text className="text-xl font-extrabold text-slate-900">
+              <Text className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                Welcome back
+              </Text>
+              <Text className="text-xl font-heading font-extrabold text-slate-900 mt-0.5">
                 {profile?.full_name ?? 'ResQNow Driver'}
               </Text>
-              {ambulance ? (
-                <Text className="text-xs font-medium text-slate-500 mt-0.5">
-                  {ambulance.vehicle_number} • {ambulance.vehicle_type}
-                </Text>
-              ) : null}
             </View>
+            <View
+              className={`px-3 py-1.5 rounded-full border ${
+                isOnline
+                  ? 'bg-emerald-50 border-emerald-200'
+                  : 'bg-slate-100 border-slate-200'
+              }`}
+            >
+              <Text
+                className={`text-xs font-extrabold uppercase tracking-wider ${
+                  isOnline ? 'text-emerald-700' : 'text-slate-600'
+                }`}
+              >
+                {isOnline ? 'YOU ARE ONLINE' : 'OFFLINE'}
+              </Text>
+            </View>
+          </View>
+
+          {/* 2. Large Online / Offline Control */}
+          {loading ? (
+            <ActivityIndicator color="#0F172A" style={{ marginTop: 4 }} />
+          ) : ambulance ? (
+            <Pressable
+              onPress={() => void handleToggleAvailability()}
+              disabled={toggling}
+              className={`min-h-[56px] rounded-2xl items-center justify-center shadow-sm ${
+                isOnline
+                  ? 'bg-slate-900 active:bg-slate-800'
+                  : 'bg-emerald-600 active:bg-emerald-700'
+              }`}
+            >
+              {toggling ? (
+                <ActivityIndicator color="#FFFFFF" />
+              ) : (
+                <Text className="text-base font-extrabold text-white tracking-wide">
+                  {isOnline ? 'GO OFFLINE' : 'GO ONLINE'}
+                </Text>
+              )}
+            </Pressable>
+          ) : null}
+        </View>
+
+        {/* 3. Assigned Ambulance Information Card */}
+        <View className="bg-white rounded-3xl p-5 border border-slate-200 gap-3">
+          <View className="flex-row items-center justify-between">
+            <Text className="text-xs font-bold uppercase tracking-wider text-slate-500">
+              Assigned Ambulance
+            </Text>
             {ambulance ? (
-              <View className="px-3 py-1 rounded-full bg-blue-50 border border-blue-200">
-                <Text className="text-xs font-bold text-info uppercase">
-                  {ambulance.status.replace('_', ' ')}
+              <View className="px-2.5 py-1 rounded-full bg-blue-50 border border-blue-200">
+                <Text className="text-[11px] font-bold text-info uppercase">
+                  {ambulance.vehicle_type}
                 </Text>
               </View>
             ) : null}
           </View>
 
           {loading ? (
-            <ActivityIndicator color="#0F172A" style={{ marginTop: 8 }} />
+            <ActivityIndicator color="#0F172A" />
           ) : ambulance ? (
-            <View className="gap-3">
-              <Pressable
-                onPress={() => void handleToggleAvailability()}
-                disabled={toggling}
-                className={`min-h-[52px] rounded-2xl items-center justify-center shadow-sm ${
-                  isOnline ? 'bg-emerald-600 active:bg-emerald-700' : 'bg-slate-900 active:bg-slate-800'
-                }`}
-              >
-                {toggling ? (
-                  <ActivityIndicator color="#FFFFFF" />
-                ) : (
-                  <Text className="text-sm font-extrabold text-white tracking-wide">
-                    {isOnline ? 'Online — Tap to Go Offline' : 'Go Online'}
-                  </Text>
-                )}
-              </Pressable>
-
-              <View className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 gap-1">
-                <Text className="text-xs font-semibold text-slate-700">
-                  Vehicle: {ambulance.vehicle_number} ({ambulance.vehicle_type})
+            <View className="rounded-2xl bg-slate-100 border border-slate-200 p-4 gap-2">
+              <View className="flex-row items-center justify-between">
+                <Text className="text-lg font-heading font-extrabold text-slate-900">
+                  {ambulance.vehicle_number}
                 </Text>
-                <Text className="text-xs text-slate-600">
-                  Status: {ambulance.status.replace('_', ' ')} •{' '}
-                  {isOnline ? 'Online' : 'Offline'} •{' '}
-                  {ambulance.is_active ? 'Active' : 'Inactive'}
+                <Text className="text-xs font-bold uppercase text-slate-700">
+                  {ambulance.status.replace('_', ' ')}
                 </Text>
-                <Text
-                  style={{ fontVariant: ['tabular-nums'] }}
-                  className="text-[11px] text-slate-500"
-                >
-                  {locSource === 'manual' ? 'Manual' : 'GPS'} (
-                  {gpsStatus === 'active' ? 'Active' : gpsStatus === 'denied' ? 'Off' : '...'}):{' '}
-                  {ambulance.lat.toFixed(4)}, {ambulance.lng.toFixed(4)} • Updated{' '}
-                  {new Date(ambulance.last_location_at).toLocaleTimeString()}
-                </Text>
-                <View className="flex-row items-center gap-3 mt-1">
-                  {gpsStatus === 'denied' ? (
-                    <Pressable onPress={() => void handleRequestGps()}>
-                      <Text className="text-xs font-semibold text-info">
-                        Enable GPS
-                      </Text>
-                    </Pressable>
-                  ) : null}
-                  <Pressable
-                    onPress={() => {
-                      setManualLat(String(ambulance.lat));
-                      setManualLng(String(ambulance.lng));
-                      setManualLocError(null);
-                      setLocModalVisible(true);
-                    }}
-                  >
-                    <Text className="text-xs font-semibold text-info">
-                      Update Location Manually
-                    </Text>
-                  </Pressable>
-                </View>
               </View>
+              <Text className="text-xs text-slate-600">
+                ID: {ambulance.id.slice(0, 8)} • {ambulance.is_active ? 'Active Unit' : 'Inactive Unit'}
+              </Text>
             </View>
           ) : (
-            <View className="mt-4 pt-4 border-t border-slate-100">
-              <Text className="text-xs font-semibold text-slate-700">
-                No Vehicle Assigned
+            <View className="rounded-2xl bg-slate-100 border border-slate-200 p-4">
+              <Text className="text-sm font-bold text-slate-800">
+                Vehicle details unavailable
               </Text>
-              <Text className="text-xs text-slate-500 mt-0.5">
+              <Text className="text-xs text-slate-500 mt-1">
                 Contact your ResQNow administrator to link an ambulance to your driver account.
               </Text>
             </View>
           )}
         </View>
+
+        {/* 4. Current Location Card */}
+        {ambulance ? (
+          <View className="bg-white rounded-3xl p-5 border border-slate-200 gap-3">
+            <View className="flex-row items-center justify-between">
+              <Text className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                Current Location
+              </Text>
+              <View
+                className={`px-2.5 py-0.5 rounded-full border ${
+                  gpsStatus === 'active'
+                    ? 'bg-emerald-50 border-emerald-200'
+                    : gpsStatus === 'denied'
+                      ? 'bg-rose-50 border-rose-200'
+                      : 'bg-slate-100 border-slate-200'
+                }`}
+              >
+                <Text
+                  className={`text-[10px] font-bold uppercase ${
+                    gpsStatus === 'active'
+                      ? 'text-emerald-700'
+                      : gpsStatus === 'denied'
+                        ? 'text-emergencyDark'
+                        : 'text-slate-600'
+                  }`}
+                >
+                  {locSource === 'manual'
+                    ? 'Manual'
+                    : gpsStatus === 'active'
+                      ? 'Live GPS'
+                      : gpsStatus === 'denied'
+                        ? 'GPS Denied'
+                        : 'Checking GPS'}
+                </Text>
+              </View>
+            </View>
+
+            <View className="rounded-2xl bg-slate-100 border border-slate-200 p-3.5 gap-1">
+              <Text
+                style={{ fontVariant: ['tabular-nums'] }}
+                className="text-sm font-bold text-slate-900"
+              >
+                {ambulance.lat.toFixed(5)}, {ambulance.lng.toFixed(5)}
+              </Text>
+              <Text className="text-[11px] text-slate-500">
+                Updated {new Date(ambulance.last_location_at).toLocaleTimeString()}
+              </Text>
+            </View>
+
+            <View className="flex-row gap-2.5">
+              <Pressable
+                onPress={() => void handleRequestGps()}
+                className="flex-1 min-h-[44px] rounded-xl bg-info items-center justify-center px-3"
+              >
+                <Text className="text-xs font-bold text-white">USE CURRENT LOCATION</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  setManualLat(String(ambulance.lat));
+                  setManualLng(String(ambulance.lng));
+                  setManualLocError(null);
+                  setLocModalVisible(true);
+                }}
+                className="flex-1 min-h-[44px] rounded-xl bg-slate-100 border border-slate-200 items-center justify-center px-3"
+              >
+                <Text className="text-xs font-bold text-slate-800">CHOOSE LOCATION</Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : null}
 
         {error ? (
           <View className="bg-rose-50 border border-rose-200 rounded-2xl p-3.5">
@@ -485,7 +556,7 @@ export default function DriverHomeScreen() {
         ) : null}
 
         {pendingOffer ? (
-          <View className="bg-bgSurface rounded-3xl p-5 border-2 border-emergency gap-3">
+          <View className="bg-white rounded-3xl p-5 border-2 border-emergency gap-3">
             <View className="flex-row items-center justify-between">
               <Text className="text-base font-bold text-slate-900">
                 Incoming Dispatch Offer
@@ -533,7 +604,7 @@ export default function DriverHomeScreen() {
             </View>
           </View>
         ) : activeTrip ? (
-          <View className="bg-bgSurface rounded-3xl p-5 border border-emerald-300 gap-3">
+          <View className="bg-white rounded-3xl p-5 border border-available/60 gap-3">
             <View className="flex-row items-center justify-between">
               <Text className="text-base font-bold text-slate-900">
                 Active Assignment
@@ -573,7 +644,7 @@ export default function DriverHomeScreen() {
                   onPress={() => void Linking.openURL(`geo:${navLat},${navLng}?q=${navLat},${navLng}`)}
                   className="min-h-[42px] rounded-2xl bg-slate-100 border border-slate-200 items-center justify-center"
                 >
-                  <Text className="text-xs font-bold text-slate-800">{navLabel}</Text>
+                  <Text className="text-xs font-bold text-slate-700">{navLabel}</Text>
                 </Pressable>
               );
             })()}
@@ -600,7 +671,7 @@ export default function DriverHomeScreen() {
                 disabled={advancingTrip}
                 className="min-h-[42px] rounded-2xl bg-slate-100 border border-slate-200 items-center justify-center"
               >
-                <Text className="text-xs font-semibold text-slate-700">
+                <Text className="text-xs font-semibold text-slate-600">
                   Release / Reassign Trip
                 </Text>
               </Pressable>
@@ -613,7 +684,7 @@ export default function DriverHomeScreen() {
             </Pressable>
           </View>
         ) : (
-          <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200">
+          <View className="bg-white rounded-3xl p-5 border border-slate-200">
             <Text className="text-sm font-semibold text-slate-700">
               {isOnline
                 ? 'Waiting for incoming simulated dispatch offers...'
@@ -626,7 +697,7 @@ export default function DriverHomeScreen() {
       {/* Ride-Hailing Style Incoming Dispatch Offer Popup */}
       <Modal visible={Boolean(pendingOffer)} transparent animationType="slide">
         <View className="flex-1 bg-black/55 justify-end p-4">
-          <View className="bg-bgSurface rounded-3xl p-6 border-2 border-emergency gap-4">
+          <View className="bg-white rounded-3xl p-6 border-2 border-emergency gap-4">
             <View className="flex-row items-center justify-between">
               <View>
                 <Text className="text-xs font-bold uppercase tracking-wider text-emergency">
@@ -646,7 +717,7 @@ export default function DriverHomeScreen() {
               </View>
             </View>
 
-            <View className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 gap-1">
+            <View className="rounded-2xl bg-slate-100 border border-slate-200 p-3.5 gap-1">
               <Text className="text-xs font-semibold text-slate-500">Pickup Location</Text>
               <Text className="text-sm font-bold text-slate-900">
                 {pendingOffer?.pickup_address ??
@@ -688,7 +759,7 @@ export default function DriverHomeScreen() {
         onRequestClose={() => (savingLoc ? undefined : setLocModalVisible(false))}
       >
         <View className="flex-1 bg-black/50 justify-center p-5">
-          <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200 gap-3">
+          <View className="bg-white rounded-3xl p-5 border border-slate-200 gap-3">
             <Text className="text-lg font-bold text-slate-900">
               Update Ambulance Location
             </Text>
@@ -703,7 +774,7 @@ export default function DriverHomeScreen() {
                 }}
                 className="flex-1 py-2 px-3 rounded-xl bg-slate-100 border border-slate-200 items-center"
               >
-                <Text className="text-xs font-semibold text-slate-800">Handewadi Chowk</Text>
+                <Text className="text-xs font-semibold text-slate-700">Handewadi Chowk</Text>
               </Pressable>
               <Pressable
                 onPress={() => {
@@ -712,7 +783,7 @@ export default function DriverHomeScreen() {
                 }}
                 className="flex-1 py-2 px-3 rounded-xl bg-slate-100 border border-slate-200 items-center"
               >
-                <Text className="text-xs font-semibold text-slate-800">JSPM Chowk</Text>
+                <Text className="text-xs font-semibold text-slate-700">JSPM Chowk</Text>
               </Pressable>
             </View>
             <View>

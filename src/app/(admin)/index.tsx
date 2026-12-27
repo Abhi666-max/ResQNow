@@ -13,10 +13,7 @@ import {
   View,
 } from 'react-native';
 
-const MapLibre =
-  Platform.OS === 'web'
-    ? null
-    : (require('@maplibre/maplibre-react-native') as typeof import('@maplibre/maplibre-react-native'));
+import MapLibre from '@/utils/maplibre';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AdminHeader } from '@/components/admin/AdminHeader';
 import { AdminNavigation } from '@/components/admin/AdminNavigation';
@@ -26,7 +23,9 @@ import {
   adminAssignDriverToAmbulance,
   adminCancelRequest,
   adminCreateAmbulance,
+  adminUpdateAmbulance,
   adminCreateHospital,
+  adminUpdateHospital,
   adminProvisionDriver,
   adminRetryDispatch,
   fetchFleetOverview,
@@ -87,6 +86,13 @@ export default function AdminHomeScreen() {
   const [newVehLng, setNewVehLng] = useState('');
 
   const [assignAmbId, setAssignAmbId] = useState<string | null>(null);
+  const [assignDrvId, setAssignDrvId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!actionMsg) return;
+    const timer = setTimeout(() => setActionMsg(null), 4000);
+    return () => clearTimeout(timer);
+  }, [actionMsg]);
 
   const [drvModalOpen, setDrvModalOpen] = useState(false);
   const [newDrvName, setNewDrvName] = useState('');
@@ -102,6 +108,19 @@ export default function AdminHomeScreen() {
   const [newHospCaps, setNewHospCaps] = useState<string[]>(['general']);
 
   const [submittingModal, setSubmittingModal] = useState(false);
+
+  const [editAmbId, setEditAmbId] = useState<string | null>(null);
+  const [editVehNum, setEditVehNum] = useState('');
+  const [editVehType, setEditVehType] = useState<'BLS' | 'ALS' | 'ICU'>('BLS');
+  const [editVehLat, setEditVehLat] = useState('');
+  const [editVehLng, setEditVehLng] = useState('');
+
+  const [editHospId, setEditHospId] = useState<string | null>(null);
+  const [editHospName, setEditHospName] = useState('');
+  const [editHospAddr, setEditHospAddr] = useState('');
+  const [editHospLat, setEditHospLat] = useState('');
+  const [editHospLng, setEditHospLng] = useState('');
+  const [editHospCaps, setEditHospCaps] = useState<string[]>([]);
 
   const loadOverview = useCallback(async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
@@ -297,20 +316,20 @@ export default function AdminHomeScreen() {
   });
 
   const navItems = [
-    { key: 'overview' as const, label: 'Overview', icon: '⊞' },
-    { key: 'map' as const, label: 'Live Map', icon: '⌖' },
-    { key: 'fleet' as const, label: `Fleet (${ambulances.length})`, icon: '✚' },
-    { key: 'drivers' as const, label: `Drivers (${drivers.length})`, icon: '◎' },
-    { key: 'requests' as const, label: `Requests (${requests.length})`, icon: '⚡' },
-    { key: 'hospitals' as const, label: `Hospitals (${hospitals.length})`, icon: '🏥' },
-    { key: 'analytics' as const, label: 'Analytics', icon: '▥' },
-    { key: 'audit' as const, label: `Audit (${auditLogs.length})`, icon: '☰' },
+    { key: 'overview' as const, label: 'Overview' },
+    { key: 'map' as const, label: 'Live Map' },
+    { key: 'fleet' as const, label: `Fleet (${ambulances.length})` },
+    { key: 'drivers' as const, label: `Drivers (${drivers.length})` },
+    { key: 'requests' as const, label: `Requests (${requests.length})` },
+    { key: 'hospitals' as const, label: `Hospitals (${hospitals.length})` },
+    { key: 'analytics' as const, label: 'Analytics' },
+    { key: 'audit' as const, label: `Audit (${auditLogs.length})` },
   ];
 
   const activeNavLabel = navItems.find((n) => n.key === tab)?.label;
 
   return (
-    <SafeAreaView className="flex-1 bg-bgPrimary">
+    <SafeAreaView className="flex-1 bg-slate-50">
       <AdminHeader
         adminName={profile?.full_name}
         activeSectionLabel={activeNavLabel}
@@ -350,140 +369,115 @@ export default function AdminHomeScreen() {
         {tab === 'overview' ? (
           <View className="gap-4">
             <View className="px-1">
-              <Text className="text-xl font-extrabold text-slate-900">Overview</Text>
+              <Text className="text-xl font-heading font-extrabold text-slate-900">Overview</Text>
               <Text className="text-xs text-slate-500 mt-0.5">
                 Emergency operations at a glance
               </Text>
             </View>
 
             {loading ? (
-              <View className="bg-bgSurface rounded-3xl p-8 border border-slate-200 items-center">
-                <ActivityIndicator color="#0F172A" />
+              <View className="bg-white rounded-3xl p-8 border border-slate-200 items-center">
+                <ActivityIndicator color="#60A5FA" />
               </View>
             ) : (
               <>
                 <View className="flex-row flex-wrap gap-3">
                   {[
-                    { label: 'Total Ambulances', value: String(ambulances.length) },
-                    { label: 'Available Units', value: String(availableCount) },
-                    { label: 'Online Drivers', value: String(onlineDriversCount) },
+                    { label: 'Active Ambulances', value: String(ambulances.filter((a) => a.is_active).length) },
+                    { label: 'Available Ambulances', value: String(availableCount) },
+                    { label: 'Active Drivers', value: String(onlineDriversCount) },
                     { label: 'Active Requests', value: String(activeCount) },
-                    { label: 'Completed', value: String(completedCount) },
-                    { label: 'Cancelled', value: String(cancelledCount) },
-                    { label: 'Verified Hospitals', value: String(verifiedHospitalsCount) },
-                    {
-                      label: 'Pending Offers',
-                      value:
-                        overview?.pendingOffersCount !== undefined
-                          ? String(overview.pendingOffersCount)
-                          : '—',
-                    },
                   ].map((kpi) => (
                     <View
                       key={kpi.label}
-                      className="w-[48%] bg-bgSurface rounded-2xl p-4 border border-slate-200"
+                      className="w-[48%] bg-white rounded-2xl p-4 border border-slate-200"
                     >
-                      <Text className="text-[11px] font-semibold text-slate-500" numberOfLines={1}>
+                      <Text className="text-[11px] font-semibold text-[#475569]" numberOfLines={1}>
                         {kpi.label}
                       </Text>
-                      <Text className="text-2xl font-extrabold text-slate-900 mt-1">
+                      <Text className="text-2xl font-heading font-extrabold text-[#172033] mt-1">
                         {kpi.value}
                       </Text>
                     </View>
                   ))}
                 </View>
 
-                <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200 gap-3">
-                  <Text className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                    Operational Status Summary
-                  </Text>
-                  <View className="flex-row flex-wrap gap-2">
-                    {[
-                      { label: 'Searching', count: searchingCount },
-                      { label: 'Assigned', count: assignedCount },
-                      { label: 'En Route', count: enRouteCount },
-                      { label: 'Arrived', count: arrivedCount },
-                      { label: 'In Transit', count: inTransitCount },
-                      { label: 'Completed', count: completedCount },
-                    ].map((st) => (
-                      <View
-                        key={st.label}
-                        className="w-[31%] rounded-xl bg-slate-50 border border-slate-200 px-3 py-2.5"
-                      >
-                        <Text className="text-[10px] font-semibold text-slate-500" numberOfLines={1}>
-                          {st.label}
-                        </Text>
-                        <Text className="text-base font-extrabold text-slate-900 mt-0.5">
-                          {st.count}
-                        </Text>
-                      </View>
-                    ))}
-                  </View>
-                </View>
-
-                <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200 gap-3">
+                <View className="bg-white rounded-3xl p-5 border border-slate-200 gap-3">
                   <View className="flex-row items-center justify-between">
-                    <Text className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                      Recent Emergency Activity
+                    <Text className="text-xs font-bold uppercase tracking-wider text-[#475569]">
+                      Active Emergency Requests ({activeCount})
                     </Text>
                     <Pressable onPress={() => setTab('requests')}>
-                      <Text className="text-xs font-bold text-info">View Requests ›</Text>
+                      <Text className="text-xs font-bold text-emerald-700">View All</Text>
                     </Pressable>
                   </View>
-                  {requests.length === 0 ? (
-                    <Text className="text-xs text-slate-500">No emergency requests recorded yet.</Text>
+                  {requests.filter((r) => ['requested', 'assigned', 'en_route', 'arrived', 'in_transit'].includes(r.status)).length === 0 ? (
+                    <Text className="text-xs text-[#64748B]">No active emergency requests.</Text>
                   ) : (
-                    requests.slice(0, 5).map((req) => (
-                      <View
-                        key={req.id}
-                        className="rounded-2xl bg-slate-50 border border-slate-200 p-3 flex-row items-center justify-between"
-                      >
-                        <View className="flex-1 pr-2">
-                          <Text className="text-xs font-bold text-slate-900 uppercase">
-                            {req.emergency_type} • {req.status.replace('_', ' ')}
-                          </Text>
-                          <Text className="text-[11px] text-slate-500 mt-0.5">
-                            {req.hospital_name ?? `Request ${req.id.slice(0, 8)}`}
+                    requests
+                      .filter((r) => ['requested', 'assigned', 'en_route', 'arrived', 'in_transit'].includes(r.status))
+                      .slice(0, 4)
+                      .map((req) => (
+                        <View
+                          key={req.id}
+                          className="rounded-2xl bg-slate-50 border border-slate-200 p-3 flex-row items-center justify-between"
+                        >
+                          <View className="flex-1 pr-2">
+                            <Text className="text-xs font-bold text-[#172033] uppercase">
+                              {req.emergency_type} • {req.status.replace('_', ' ')}
+                            </Text>
+                            <Text className="text-[11px] text-[#475569] mt-0.5">
+                              {req.hospital_name ?? `Request ${req.id.slice(0, 8)}`}
+                            </Text>
+                          </View>
+                          <Text className="text-[10px] font-semibold text-[#64748B]">
+                            {new Date(req.requested_at).toLocaleTimeString([], {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
                           </Text>
                         </View>
-                        <Text className="text-[10px] font-semibold text-slate-400">
-                          {new Date(req.requested_at).toLocaleTimeString([], {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
-                        </Text>
-                      </View>
-                    ))
+                      ))
                   )}
                 </View>
 
-                <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200 gap-2.5">
-                  <Text className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                    Fleet & Hospital Summary
+                <View className="bg-white rounded-3xl p-5 border border-slate-200 gap-2.5">
+                  <Text className="text-xs font-bold uppercase tracking-wider text-[#475569]">
+                    Ambulance Availability
                   </Text>
-                  <View className="flex-row justify-between py-1.5 border-b border-slate-100">
-                    <Text className="text-xs text-slate-600">Ambulance Availability</Text>
-                    <Pressable onPress={() => setTab('fleet')}>
-                      <Text className="text-xs font-bold text-info">
-                        {availableCount} / {ambulances.length} ›
-                      </Text>
-                    </Pressable>
-                  </View>
-                  <View className="flex-row justify-between py-1.5 border-b border-slate-100">
-                    <Text className="text-xs text-slate-600">Online Drivers</Text>
-                    <Pressable onPress={() => setTab('drivers')}>
-                      <Text className="text-xs font-bold text-info">
-                        {onlineDriversCount} / {drivers.length} ›
-                      </Text>
-                    </Pressable>
+                  <View className="flex-row justify-between py-1.5 border-b border-slate-200">
+                    <Text className="text-xs text-[#475569]">Available Units</Text>
+                    <Text className="text-xs font-bold text-[#172033]">
+                      {availableCount} / {ambulances.length}
+                    </Text>
                   </View>
                   <View className="flex-row justify-between py-1.5">
-                    <Text className="text-xs text-slate-600">Verified Hospitals</Text>
-                    <Pressable onPress={() => setTab('hospitals')}>
-                      <Text className="text-xs font-bold text-info">
-                        {verifiedHospitalsCount} / {hospitals.length} ›
-                      </Text>
-                    </Pressable>
+                    <Text className="text-xs text-[#475569]">Verified Hospitals</Text>
+                    <Text className="text-xs font-bold text-[#172033]">
+                      {verifiedHospitalsCount} / {hospitals.length}
+                    </Text>
+                  </View>
+                </View>
+
+                <View className="bg-white rounded-3xl p-5 border border-slate-200 gap-3">
+                  <Text className="text-xs font-bold uppercase tracking-wider text-[#475569]">
+                    Quick Actions
+                  </Text>
+                  <View className="flex-row flex-wrap gap-2.5">
+                    {[
+                      { label: 'Fleet', target: 'fleet' as const },
+                      { label: 'Drivers', target: 'drivers' as const },
+                      { label: 'Requests', target: 'requests' as const },
+                      { label: 'Hospitals', target: 'hospitals' as const },
+                    ].map((qa) => (
+                      <Pressable
+                        key={qa.target}
+                        onPress={() => setTab(qa.target)}
+                        className="w-[48%] min-h-[44px] rounded-xl bg-slate-50 border border-slate-200 items-center justify-center px-3 active:bg-slate-200"
+                      >
+                        <Text className="text-xs font-bold text-[#172033]">{qa.label}</Text>
+                      </Pressable>
+                    ))}
                   </View>
                 </View>
               </>
@@ -514,24 +508,24 @@ export default function AdminHomeScreen() {
               ].map((stat) => (
                 <View
                   key={stat.label}
-                  className="w-[48%] bg-bgSurface rounded-2xl p-4 border border-slate-200"
+                  className="w-[48%] bg-white rounded-2xl p-4 border border-slate-200"
                 >
                   <Text className="text-[11px] font-semibold text-slate-500">{stat.label}</Text>
-                  <Text className="text-2xl font-extrabold text-slate-900 mt-1">
+                  <Text className="text-2xl font-heading font-extrabold text-slate-900 mt-1">
                     {stat.value}
                   </Text>
                 </View>
               ))}
             </View>
 
-            <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200 gap-3">
+            <View className="bg-white rounded-3xl p-5 border border-slate-200 gap-3">
               <View className="flex-row items-center justify-between">
-                <Text className="text-base font-bold text-slate-900">
+                <Text className="text-base font-heading font-bold text-[#172033]">
                   Ambulance Directory ({filteredAmbulances.length})
                 </Text>
                 <Pressable
                   onPress={() => setAmbModalOpen(true)}
-                  className="px-3 py-1.5 rounded-xl bg-slate-900"
+                  className="px-3 py-1.5 rounded-xl bg-info"
                 >
                   <Text className="text-xs font-bold text-white">+ Add Unit</Text>
                 </Pressable>
@@ -540,7 +534,8 @@ export default function AdminHomeScreen() {
                 value={fleetSearch}
                 onChangeText={setFleetSearch}
                 placeholder="Search vehicle or driver..."
-                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900"
+                placeholderTextColor="#94A3B8"
+                className="rounded-xl border border-slate-200 bg-slate-100 px-3 py-2 text-xs text-slate-900"
               />
               <View className="flex-row flex-wrap gap-1.5">
                 {['ALL', 'ALS', 'BLS', 'ICU', 'Maternity'].map((t) => (
@@ -548,12 +543,12 @@ export default function AdminHomeScreen() {
                     key={t}
                     onPress={() => setFleetTypeFilter(t)}
                     className={`px-2.5 py-1 rounded-full ${
-                      fleetTypeFilter === t ? 'bg-slate-900' : 'bg-slate-100'
+                      fleetTypeFilter === t ? 'bg-info' : 'bg-slate-100 border border-slate-200'
                     }`}
                   >
                     <Text
                       className={`text-[10px] font-bold ${
-                        fleetTypeFilter === t ? 'text-white' : 'text-slate-700'
+                        fleetTypeFilter === t ? 'text-white' : 'text-slate-600'
                       }`}
                     >
                       {t}
@@ -567,16 +562,16 @@ export default function AdminHomeScreen() {
                 filteredAmbulances.map((amb) => (
                   <View
                     key={amb.id}
-                    className="rounded-2xl bg-slate-50 border border-slate-200 p-3 flex-row items-center justify-between"
+                    className="rounded-2xl bg-slate-100 border border-slate-200 p-3 flex-row items-center justify-between"
                   >
                     <View className="flex-1 pr-2">
-                      <Text className="text-sm font-bold text-slate-900">
+                      <Text className="text-sm font-bold text-[#172033]">
                         {amb.vehicle_number} ({amb.vehicle_type})
                       </Text>
                       <Text className="text-xs text-slate-600 mt-0.5">
                         {amb.driver_name} • {amb.status} • {amb.driver_availability}
                       </Text>
-                      <Text className="text-[10px] text-slate-400 mt-0.5">
+                      <Text className="text-[10px] text-slate-500 mt-0.5">
                         {amb.lat.toFixed(4)}, {amb.lng.toFixed(4)} •{' '}
                         {amb.last_location_at
                           ? new Date(amb.last_location_at).toLocaleTimeString()
@@ -610,12 +605,26 @@ export default function AdminHomeScreen() {
                         className={`px-2.5 py-1 rounded-lg border ${
                         amb.is_active
                           ? 'bg-emerald-50 border-emerald-200'
-                          : 'bg-slate-200 border-slate-300'
+                          : 'bg-slate-100 border-slate-300'
                       }`}
                     >
-                      <Text className="text-[10px] font-bold text-slate-800">
+                      <Text className={`text-[10px] font-bold ${amb.is_active ? 'text-emerald-700' : 'text-slate-600'}`}>
                         {amb.is_active ? 'Active' : 'Disabled'}
                       </Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => {
+                        setEditAmbId(amb.id);
+                        setEditVehNum(amb.vehicle_number);
+                        setEditVehType(
+                          amb.vehicle_type === 'ALS' || amb.vehicle_type === 'ICU' ? amb.vehicle_type : 'BLS'
+                        );
+                        setEditVehLat(String(amb.lat));
+                        setEditVehLng(String(amb.lng));
+                      }}
+                      className="px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-100"
+                    >
+                      <Text className="text-[10px] font-bold text-slate-700">Edit</Text>
                     </Pressable>
                   </View>
                 </View>
@@ -644,24 +653,24 @@ export default function AdminHomeScreen() {
               ].map((stat) => (
                 <View
                   key={stat.label}
-                  className="w-[48%] bg-bgSurface rounded-2xl p-4 border border-slate-200"
+                  className="w-[48%] bg-white rounded-2xl p-4 border border-slate-200"
                 >
                   <Text className="text-[11px] font-semibold text-slate-500">{stat.label}</Text>
-                  <Text className="text-2xl font-extrabold text-slate-900 mt-1">
+                  <Text className="text-2xl font-heading font-extrabold text-slate-900 mt-1">
                     {stat.value}
                   </Text>
                 </View>
               ))}
             </View>
 
-            <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200 gap-3">
+            <View className="bg-white rounded-3xl p-5 border border-slate-200 gap-3">
               <View className="flex-row items-center justify-between">
-                <Text className="text-base font-bold text-slate-900">
+                <Text className="text-base font-heading font-bold text-[#172033]">
                   Driver Directory ({filteredDrivers.length})
                 </Text>
                 <Pressable
                   onPress={() => setDrvModalOpen(true)}
-                  className="px-3 py-1.5 rounded-xl bg-slate-900"
+                  className="px-3 py-1.5 rounded-xl bg-info"
                 >
                   <Text className="text-xs font-bold text-white">+ Provision</Text>
                 </Pressable>
@@ -670,7 +679,8 @@ export default function AdminHomeScreen() {
                 value={driverSearch}
                 onChangeText={setDriverSearch}
                 placeholder="Search driver name or phone..."
-                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900"
+                placeholderTextColor="#94A3B8"
+                className="rounded-xl border border-slate-200 bg-slate-100 px-3 py-2 text-xs text-slate-900"
               />
               {filteredDrivers.length === 0 ? (
                 <Text className="text-xs text-slate-500">
@@ -682,11 +692,14 @@ export default function AdminHomeScreen() {
                   return (
                     <View
                       key={drv.id}
-                      className="rounded-2xl bg-slate-50 border border-slate-200 p-3 flex-row items-center justify-between"
+                      className="rounded-2xl bg-slate-100 border border-slate-200 p-3 flex-row items-center justify-between"
                     >
                       <View className="flex-1 pr-2">
-                        <Text className="text-xs font-bold text-slate-900">
+                        <Text className="text-xs font-bold text-[#172033]">
                           {drv.full_name} {drv.phone ? `• ${drv.phone}` : ''}
+                        </Text>
+                        <Text className="text-[10px] text-[#64748B] mt-0.5">
+                          ID: {drv.id.slice(0, 8)}
                         </Text>
                         <Text className="text-[11px] text-slate-600 mt-0.5">
                           {linked
@@ -694,19 +707,39 @@ export default function AdminHomeScreen() {
                             : 'No ambulance linked'}
                         </Text>
                         {linked?.last_location_at ? (
-                          <Text className="text-[10px] text-slate-400 mt-0.5">
-                            Last GPS: {new Date(linked.last_location_at).toLocaleTimeString()}
+                          <Text className="text-[10px] text-slate-500 mt-0.5">
+                            GPS: {linked.lat.toFixed(4)}, {linked.lng.toFixed(4)} • {new Date(linked.last_location_at).toLocaleTimeString()}
                           </Text>
                         ) : null}
                       </View>
                       {linked ? (
+                        <View className="flex-row items-center gap-1.5">
+                          <Pressable
+                            onPress={() => {
+                              setSelectedMapEntity({ kind: 'driver', id: linked.id });
+                              setTab('map');
+                            }}
+                            className="px-2.5 py-1 rounded-lg border bg-emerald-50 border-emerald-200"
+                          >
+                            <Text className="text-[10px] font-bold text-emerald-700">Track</Text>
+                          </Pressable>
+                          <Pressable
+                            onPress={() => setAssignAmbId(linked.id)}
+                            className="px-2.5 py-1 rounded-lg border bg-blue-50 border-blue-200"
+                          >
+                            <Text className="text-[10px] font-bold text-info">Manage</Text>
+                          </Pressable>
+                        </View>
+                      ) : (
                         <Pressable
-                          onPress={() => setAssignAmbId(linked.id)}
-                          className="px-2.5 py-1 rounded-lg border bg-blue-50 border-blue-200"
+                          onPress={() => setAssignDrvId(drv.id)}
+                          className="px-2.5 py-1 rounded-lg border bg-emerald-50 border-emerald-200"
                         >
-                          <Text className="text-[10px] font-bold text-info">Manage</Text>
+                          <Text className="text-[10px] font-bold text-emerald-700">
+                            Assign Ambulance
+                          </Text>
                         </Pressable>
-                      ) : null}
+                      )}
                     </View>
                   );
                 })
@@ -730,21 +763,21 @@ export default function AdminHomeScreen() {
               ].map((stat) => (
                 <View
                   key={stat.label}
-                  className="w-[23%] bg-bgSurface rounded-2xl p-2.5 border border-slate-200"
+                  className="w-[23%] bg-white rounded-2xl p-2.5 border border-slate-200"
                 >
                   <Text className="text-[10px] font-semibold text-slate-500" numberOfLines={1}>
                     {stat.label}
                   </Text>
-                  <Text className="text-base font-extrabold text-slate-900 mt-0.5">
+                  <Text className="text-base font-heading font-extrabold text-slate-900 mt-0.5">
                     {stat.value}
                   </Text>
                 </View>
               ))}
             </View>
 
-            <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200 gap-3">
+            <View className="bg-white rounded-3xl p-5 border border-slate-200 gap-3">
               <View className="flex-row items-center justify-between">
-                <Text className="text-base font-bold text-slate-900">
+                <Text className="text-base font-heading font-bold text-[#172033]">
                   Requests ({filteredRequests.length})
                 </Text>
                 <View className="flex-row gap-1.5">
@@ -753,7 +786,7 @@ export default function AdminHomeScreen() {
                       key={f}
                       onPress={() => setRequestFilter(f)}
                       className={`px-2.5 py-1 rounded-full ${
-                        requestFilter === f ? 'bg-slate-900' : 'bg-slate-100'
+                        requestFilter === f ? 'bg-info' : 'bg-slate-100 border border-slate-200'
                       }`}
                     >
                       <Text
@@ -771,7 +804,8 @@ export default function AdminHomeScreen() {
                 value={requestSearch}
                 onChangeText={setRequestSearch}
                 placeholder="Search ID, emergency type, or hospital..."
-                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900"
+                placeholderTextColor="#94A3B8"
+                className="rounded-xl border border-slate-200 bg-slate-100 px-3 py-2 text-xs text-slate-900"
               />
               {filteredRequests.length === 0 ? (
                 <Text className="text-xs text-slate-500">No matching requests.</Text>
@@ -781,7 +815,7 @@ export default function AdminHomeScreen() {
                   return (
                     <View
                       key={req.id}
-                      className="rounded-2xl bg-slate-50 border border-slate-200 p-3 flex-row items-center justify-between"
+                      className="rounded-2xl bg-slate-100 border border-slate-200 p-3 flex-row items-center justify-between"
                     >
                       <View className="flex-1 pr-2">
                         <Text className="text-xs font-bold text-slate-900 uppercase">
@@ -791,7 +825,7 @@ export default function AdminHomeScreen() {
                           {amb ? `${amb.vehicle_number} (${amb.driver_name})` : 'Unassigned'} •{' '}
                           {req.hospital_name ?? `${req.pickup_lat.toFixed(4)}, ${req.pickup_lng.toFixed(4)}`}
                         </Text>
-                        <Text className="text-[10px] text-slate-400 mt-0.5">
+                        <Text className="text-[10px] text-slate-500 mt-0.5">
                           {new Date(req.requested_at).toLocaleString()}
                         </Text>
                       </View>
@@ -799,7 +833,7 @@ export default function AdminHomeScreen() {
                         {['requested', 'assigned', 'en_route'].includes(req.status) ? (
                           <Pressable
                             onPress={() => handleCancelRequest(req.id)}
-                            className="px-2.5 py-1 rounded-lg bg-rose-100 border border-rose-200"
+                            className="px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200"
                           >
                             <Text className="text-[10px] font-bold text-emergencyDark">Cancel</Text>
                           </Pressable>
@@ -834,7 +868,7 @@ export default function AdminHomeScreen() {
           <View className="gap-4">
             <View className="flex-row items-center justify-between px-1">
               <View>
-                <Text className="text-lg font-extrabold text-slate-900">
+                <Text className="text-lg font-heading font-extrabold text-[#172033]">
                   Live Operations Map
                 </Text>
                 <Text className="text-xs text-slate-500">
@@ -844,7 +878,7 @@ export default function AdminHomeScreen() {
               <Pressable
                 onPress={() => void loadOverview(true)}
                 disabled={refreshing}
-                className="px-3.5 py-2 rounded-xl bg-slate-900"
+                className="px-3.5 py-2 rounded-xl bg-info"
               >
                 <Text className="text-xs font-bold text-white">
                   {refreshing ? 'Refreshing...' : 'Refresh'}
@@ -852,7 +886,7 @@ export default function AdminHomeScreen() {
               </Pressable>
             </View>
 
-            <View className="bg-bgSurface rounded-3xl overflow-hidden border border-slate-200 h-[360px]">
+            <View className="bg-white rounded-3xl overflow-hidden border border-slate-200 h-[360px]">
               {(() => {
                 const validAmb = ambulances.filter(
                   (a) => typeof a.lat === 'number' && typeof a.lng === 'number'
@@ -896,8 +930,8 @@ export default function AdminHomeScreen() {
                 const hasMultiple = allLngs.length > 1 && (maxLng > minLng || maxLat > minLat);
                 if (Platform.OS === 'web' || !MapLibre) {
                   return (
-                    <View className="flex-1 items-center justify-center p-6 gap-2 bg-slate-50">
-                      <Text className="text-sm font-bold text-slate-900">
+                    <View className="flex-1 items-center justify-center p-6 gap-2 bg-white">
+                      <Text className="text-sm font-heading font-bold text-[#172033]">
                         Live Operations Coordinates (Web)
                       </Text>
                       <Text className="text-xs text-slate-600 text-center">
@@ -1019,7 +1053,7 @@ export default function AdminHomeScreen() {
             </View>
 
             {selectedMapEntity ? (
-              <View className="bg-bgSurface rounded-3xl p-4 border border-slate-200 gap-2">
+              <View className="bg-white rounded-3xl p-4 border border-slate-200 gap-2">
                 <View className="flex-row items-center justify-between">
                   <Text className="text-xs font-bold uppercase tracking-wider text-info">
                     {selectedMapEntity.kind === 'driver'
@@ -1047,7 +1081,7 @@ export default function AdminHomeScreen() {
                         : 'Stale';
                   return (
                     <View className="gap-1">
-                      <Text className="text-sm font-extrabold text-slate-900">
+                      <Text className="text-sm font-extrabold text-[#172033]">
                         {amb.vehicle_number} • {amb.driver_name}
                       </Text>
                       <Text className="text-xs text-slate-600">
@@ -1095,28 +1129,28 @@ export default function AdminHomeScreen() {
               </View>
             ) : null}
 
-            <View className="flex-row items-center justify-around bg-bgSurface rounded-2xl py-2.5 px-3 border border-slate-200">
+            <View className="flex-row items-center justify-around bg-white rounded-2xl py-2.5 px-3 border border-slate-200">
               <View className="flex-row items-center gap-1.5">
                 <View className="w-3 h-3 rounded-full bg-emergency" />
-                <Text className="text-[11px] font-semibold text-slate-700">
+                <Text className="text-[11px] font-semibold text-slate-600">
                   Drivers ({ambulances.length})
                 </Text>
               </View>
               <View className="flex-row items-center gap-1.5">
                 <View className="w-3 h-3 rounded-full bg-info" />
-                <Text className="text-[11px] font-semibold text-slate-700">
+                <Text className="text-[11px] font-semibold text-slate-600">
                   Hospitals ({hospitals.length})
                 </Text>
               </View>
               <View className="flex-row items-center gap-1.5">
-                <View className="w-3 h-3 rounded-full bg-emerald-600" />
-                <Text className="text-[11px] font-semibold text-slate-700">
+                <View className="w-3 h-3 rounded-full bg-emerald-500" />
+                <Text className="text-[11px] font-semibold text-slate-600">
                   Active Pickups ({activeCount})
                 </Text>
               </View>
             </View>
 
-            <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200 gap-2.5">
+            <View className="bg-white rounded-3xl p-5 border border-slate-200 gap-2.5">
               <Text className="text-xs font-bold uppercase tracking-wider text-slate-500">
                 Driver Location Freshness
               </Text>
@@ -1140,10 +1174,10 @@ export default function AdminHomeScreen() {
                     <Pressable
                       key={amb.id}
                       onPress={() => setSelectedMapEntity({ kind: 'driver', id: amb.id })}
-                      className="rounded-2xl bg-slate-50 border border-slate-200 p-3 flex-row items-center justify-between active:bg-slate-100"
+                      className="rounded-2xl bg-slate-100 border border-slate-200 p-3 flex-row items-center justify-between active:bg-slate-100"
                     >
                       <View className="flex-1 pr-2">
-                        <Text className="text-xs font-bold text-slate-900">
+                        <Text className="text-xs font-bold text-[#172033]">
                           {amb.vehicle_number} • {amb.driver_name}
                         </Text>
                         <Text className="text-[11px] text-slate-500 mt-0.5">
@@ -1182,18 +1216,18 @@ export default function AdminHomeScreen() {
               ].map((stat) => (
                 <View
                   key={stat.label}
-                  className="w-[48%] bg-bgSurface rounded-2xl p-4 border border-slate-200"
+                  className="w-[48%] bg-white rounded-2xl p-4 border border-slate-200"
                 >
                   <Text className="text-[11px] font-semibold text-slate-500">{stat.label}</Text>
-                  <Text className="text-2xl font-extrabold text-slate-900 mt-1">
+                  <Text className="text-2xl font-heading font-extrabold text-slate-900 mt-1">
                     {stat.value}
                   </Text>
                 </View>
               ))}
             </View>
 
-            <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200 gap-3">
-              <Text className="text-base font-bold text-slate-900">
+            <View className="bg-white rounded-3xl p-5 border border-slate-200 gap-3">
+              <Text className="text-base font-heading font-bold text-[#172033]">
                 Requests by Emergency Type
               </Text>
               {(['general', 'cardiac', 'trauma', 'maternity'] as const).map((cat) => {
@@ -1201,17 +1235,17 @@ export default function AdminHomeScreen() {
                 return (
                   <View
                     key={cat}
-                    className="flex-row items-center justify-between py-2 border-b border-slate-100"
+                    className="flex-row items-center justify-between py-2 border-b border-slate-200"
                   >
-                    <Text className="text-xs font-semibold uppercase text-slate-700">{cat}</Text>
+                    <Text className="text-xs font-semibold uppercase text-slate-600">{cat}</Text>
                     <Text className="text-sm font-bold text-slate-900">{count} requests</Text>
                   </View>
                 );
               })}
             </View>
 
-            <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200 gap-3">
-              <Text className="text-base font-bold text-slate-900">
+            <View className="bg-white rounded-3xl p-5 border border-slate-200 gap-3">
+              <Text className="text-base font-heading font-bold text-[#172033]">
                 Status Distribution
               </Text>
               {[
@@ -1225,7 +1259,7 @@ export default function AdminHomeScreen() {
               ].map((row) => (
                 <View
                   key={row.label}
-                  className="flex-row items-center justify-between py-1.5 border-b border-slate-100"
+                  className="flex-row items-center justify-between py-1.5 border-b border-slate-200"
                 >
                   <Text className="text-xs font-medium text-slate-600">{row.label}</Text>
                   <Text className="text-xs font-bold text-slate-900">{row.count}</Text>
@@ -1236,8 +1270,8 @@ export default function AdminHomeScreen() {
         ) : null}
 
         {tab === 'audit' ? (
-          <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200 gap-2.5">
-            <Text className="text-base font-bold text-slate-900">
+          <View className="bg-white rounded-3xl p-5 border border-slate-200 gap-2.5">
+            <Text className="text-base font-heading font-bold text-[#172033]">
               Admin Audit Logs ({auditLogs.length})
             </Text>
             <Text className="text-[11px] text-slate-500">
@@ -1249,16 +1283,16 @@ export default function AdminHomeScreen() {
               auditLogs.map((log) => (
                 <View
                   key={log.id}
-                  className="rounded-2xl bg-slate-50 border border-slate-200 p-3 gap-0.5"
+                  className="rounded-2xl bg-slate-100 border border-slate-200 p-3 gap-0.5"
                 >
-                  <Text className="text-xs font-bold text-slate-900">
+                  <Text className="text-xs font-bold text-[#172033]">
                     {log.action} • {log.target_type}
                   </Text>
-                  <Text className="text-[10px] text-slate-500">
+                  <Text className="text-[10px] text-slate-600">
                     Target: {log.target_id ? log.target_id.slice(0, 8) : '—'} • Actor:{' '}
                     {log.admin_id ? log.admin_id.slice(0, 8) : '—'}
                   </Text>
-                  <Text className="text-[10px] text-slate-400">
+                  <Text className="text-[10px] text-slate-500">
                     {new Date(log.created_at).toLocaleString()}
                   </Text>
                 </View>
@@ -1286,24 +1320,24 @@ export default function AdminHomeScreen() {
               ].map((stat) => (
                 <View
                   key={stat.label}
-                  className="w-[48%] bg-bgSurface rounded-2xl p-4 border border-slate-200"
+                  className="w-[48%] bg-white rounded-2xl p-4 border border-slate-200"
                 >
                   <Text className="text-[11px] font-semibold text-slate-500">{stat.label}</Text>
-                  <Text className="text-2xl font-extrabold text-slate-900 mt-1">
+                  <Text className="text-2xl font-heading font-extrabold text-slate-900 mt-1">
                     {stat.value}
                   </Text>
                 </View>
               ))}
             </View>
 
-            <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200 gap-3">
+            <View className="bg-white rounded-3xl p-5 border border-slate-200 gap-3">
               <View className="flex-row items-center justify-between">
-                <Text className="text-base font-bold text-slate-900">
+                <Text className="text-base font-heading font-bold text-[#172033]">
                   Hospitals ({filteredHospitals.length})
                 </Text>
                 <Pressable
                   onPress={() => setHospModalOpen(true)}
-                  className="px-3 py-1.5 rounded-xl bg-slate-900"
+                  className="px-3 py-1.5 rounded-xl bg-info"
                 >
                   <Text className="text-xs font-bold text-white">+ Add Hospital</Text>
                 </Pressable>
@@ -1312,7 +1346,8 @@ export default function AdminHomeScreen() {
                 value={hospitalSearch}
                 onChangeText={setHospitalSearch}
                 placeholder="Search hospital name or address..."
-                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900"
+                placeholderTextColor="#94A3B8"
+                className="rounded-xl border border-slate-200 bg-slate-100 px-3 py-2 text-xs text-slate-900"
               />
               <View className="flex-row flex-wrap gap-1.5">
                 {['all', 'cardiac', 'trauma', 'maternity', 'general'].map((c) => (
@@ -1320,12 +1355,12 @@ export default function AdminHomeScreen() {
                     key={c}
                     onPress={() => setHospitalCapFilter(c)}
                     className={`px-2.5 py-1 rounded-full ${
-                      hospitalCapFilter === c ? 'bg-slate-900' : 'bg-slate-100'
+                      hospitalCapFilter === c ? 'bg-info' : 'bg-slate-100 border border-slate-200'
                     }`}
                   >
                     <Text
                       className={`text-[10px] font-bold uppercase ${
-                        hospitalCapFilter === c ? 'text-white' : 'text-slate-700'
+                        hospitalCapFilter === c ? 'text-white' : 'text-slate-600'
                       }`}
                     >
                       {c}
@@ -1339,14 +1374,14 @@ export default function AdminHomeScreen() {
                 filteredHospitals.map((h) => (
                   <View
                     key={h.id}
-                    className="rounded-2xl bg-slate-50 border border-slate-200 p-3 flex-row items-center justify-between"
+                    className="rounded-2xl bg-slate-100 border border-slate-200 p-3 flex-row items-center justify-between"
                   >
                     <View className="flex-1 pr-2">
                       <Text className="text-xs font-bold text-slate-900">{h.name}</Text>
-                      <Text className="text-[11px] text-slate-500 mt-0.5">
+                      <Text className="text-[11px] text-slate-600 mt-0.5">
                         {h.branch_address}
                       </Text>
-                      <Text className="text-[10px] text-slate-400 mt-0.5">
+                      <Text className="text-[10px] text-slate-500 mt-0.5">
                         {h.verification_status} • {h.capabilities.join(', ')} •{' '}
                         {h.lat.toFixed(4)}, {h.lng.toFixed(4)}
                       </Text>
@@ -1398,12 +1433,25 @@ export default function AdminHomeScreen() {
                         className={`px-2.5 py-1 rounded-lg border ${
                           h.is_active
                             ? 'bg-emerald-50 border-emerald-200'
-                            : 'bg-slate-200 border-slate-300'
+                            : 'bg-slate-100 border-slate-300'
                         }`}
                       >
-                        <Text className="text-[10px] font-bold text-slate-800">
+                        <Text className={`text-[10px] font-bold ${h.is_active ? 'text-emerald-700' : 'text-slate-600'}`}>
                           {h.is_active ? 'Active' : 'Disabled'}
                         </Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => {
+                          setEditHospId(h.id);
+                          setEditHospName(h.name);
+                          setEditHospAddr(h.branch_address);
+                          setEditHospLat(String(h.lat));
+                          setEditHospLng(String(h.lng));
+                          setEditHospCaps(Array.isArray(h.capabilities) ? h.capabilities : []);
+                        }}
+                        className="px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-100"
+                      >
+                        <Text className="text-[10px] font-bold text-slate-700">Edit</Text>
                       </Pressable>
                     </View>
                   </View>
@@ -1417,22 +1465,23 @@ export default function AdminHomeScreen() {
       {/* Add Ambulance Modal */}
       <Modal visible={ambModalOpen} transparent animationType="fade" onRequestClose={() => setAmbModalOpen(false)}>
         <View className="flex-1 bg-black/50 justify-center p-5">
-          <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200 gap-3">
-            <Text className="text-lg font-bold text-slate-900">Add Ambulance Unit</Text>
+          <View className="bg-white rounded-3xl p-5 border border-slate-200 gap-3">
+            <Text className="text-lg font-heading font-bold text-slate-900">Add Ambulance Unit</Text>
             <TextInput
               value={newVehNum}
               onChangeText={setNewVehNum}
               placeholder="Vehicle Number (e.g. RN-AMB-03)"
-              className="rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-900"
+              placeholderTextColor="#94A3B8"
+              className="rounded-xl border border-slate-200 bg-slate-100 px-3 py-2.5 text-sm text-slate-900"
             />
             <View className="flex-row gap-2">
               {(['ALS', 'BLS', 'ICU', 'Maternity'] as const).map((t) => (
                 <Pressable
                   key={t}
                   onPress={() => setNewVehType(t)}
-                  className={`px-3 py-1.5 rounded-full ${newVehType === t ? 'bg-slate-900' : 'bg-slate-100'}`}
+                  className={`px-3 py-1.5 rounded-full ${newVehType === t ? 'bg-info' : 'bg-slate-100 border border-slate-200'}`}
                 >
-                  <Text className={`text-xs font-bold ${newVehType === t ? 'text-white' : 'text-slate-700'}`}>{t}</Text>
+                  <Text className={`text-xs font-bold ${newVehType === t ? 'text-white' : 'text-slate-600'}`}>{t}</Text>
                 </Pressable>
               ))}
             </View>
@@ -1441,18 +1490,20 @@ export default function AdminHomeScreen() {
               onChangeText={setNewVehLat}
               keyboardType="numeric"
               placeholder="Latitude (e.g. 18.4555)"
-              className="rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-900"
+              placeholderTextColor="#94A3B8"
+              className="rounded-xl border border-slate-200 bg-slate-100 px-3 py-2.5 text-sm text-slate-900"
             />
             <TextInput
               value={newVehLng}
               onChangeText={setNewVehLng}
               keyboardType="numeric"
               placeholder="Longitude (e.g. 73.9329)"
-              className="rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-900"
+              placeholderTextColor="#94A3B8"
+              className="rounded-xl border border-slate-200 bg-slate-100 px-3 py-2.5 text-sm text-slate-900"
             />
             <View className="flex-row gap-3 mt-1">
-              <Pressable onPress={() => setAmbModalOpen(false)} className="flex-1 min-h-[44px] rounded-xl bg-slate-100 items-center justify-center">
-                <Text className="text-sm font-semibold text-slate-800">Cancel</Text>
+              <Pressable onPress={() => setAmbModalOpen(false)} className="flex-1 min-h-[44px] rounded-xl bg-slate-100 border border-slate-200 items-center justify-center">
+                <Text className="text-sm font-semibold text-slate-600">Cancel</Text>
               </Pressable>
               <Pressable
                 disabled={submittingModal}
@@ -1476,7 +1527,7 @@ export default function AdminHomeScreen() {
                 }}
                 className="flex-1 min-h-[44px] rounded-xl bg-info items-center justify-center"
               >
-                <Text className="text-sm font-bold text-white">{submittingModal ? 'Saving...' : 'Create'}</Text>
+                <Text className="text-sm font-bold text-slate-900">{submittingModal ? 'Saving...' : 'Create'}</Text>
               </Pressable>
             </View>
           </View>
@@ -1486,8 +1537,8 @@ export default function AdminHomeScreen() {
       {/* Assign Driver Modal */}
       <Modal visible={Boolean(assignAmbId)} transparent animationType="fade" onRequestClose={() => setAssignAmbId(null)}>
         <View className="flex-1 bg-black/50 justify-center p-5">
-          <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200 gap-2.5 max-h-[70%]">
-            <Text className="text-lg font-bold text-slate-900">Assign Driver</Text>
+          <View className="bg-white rounded-3xl p-5 border border-slate-200 gap-2.5 max-h-[70%]">
+            <Text className="text-lg font-heading font-bold text-slate-900">Assign Driver</Text>
             <ScrollView contentContainerStyle={{ gap: 8 }}>
               <Pressable
                 onPress={() => {
@@ -1502,7 +1553,7 @@ export default function AdminHomeScreen() {
                 }}
                 className="p-3 rounded-xl bg-slate-100 border border-slate-200"
               >
-                <Text className="text-xs font-bold text-slate-700">Unassign Current Driver</Text>
+                <Text className="text-xs font-bold text-slate-600">Unassign Current Driver</Text>
               </Pressable>
               {drivers.map((d) => (
                 <Pressable
@@ -1517,13 +1568,55 @@ export default function AdminHomeScreen() {
                       })
                       .catch((e) => setError(e instanceof Error ? e.message : 'Assign failed.'));
                   }}
-                  className="p-3 rounded-xl bg-slate-50 border border-slate-200"
+                  className="p-3 rounded-xl bg-slate-100 border border-slate-200"
                 >
                   <Text className="text-xs font-bold text-slate-900">{d.full_name}</Text>
                 </Pressable>
               ))}
             </ScrollView>
-            <Pressable onPress={() => setAssignAmbId(null)} className="min-h-[42px] rounded-xl bg-slate-200 items-center justify-center mt-1">
+            <Pressable onPress={() => setAssignAmbId(null)} className="min-h-[42px] rounded-xl bg-slate-100 border border-slate-200 items-center justify-center mt-1">
+              <Text className="text-xs font-bold text-slate-600">Close</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Assign Ambulance to Driver Modal */}
+      <Modal visible={Boolean(assignDrvId)} transparent animationType="fade" onRequestClose={() => setAssignDrvId(null)}>
+        <View className="flex-1 bg-black/50 justify-center p-5">
+          <View className="bg-white rounded-3xl p-5 border border-slate-200 gap-2.5 max-h-[70%]">
+            <Text className="text-lg font-heading font-bold text-[#172033]">Assign Ambulance</Text>
+            <ScrollView contentContainerStyle={{ gap: 8 }}>
+              {ambulances.filter((a) => a.is_active && !a.driver_id).length === 0 ? (
+                <Text className="text-xs text-[#64748B] py-2">
+                  No active unassigned ambulances available.
+                </Text>
+              ) : (
+                ambulances
+                  .filter((a) => a.is_active && !a.driver_id)
+                  .map((amb) => (
+                    <Pressable
+                      key={amb.id}
+                      onPress={() => {
+                        if (!assignDrvId) return;
+                        void adminAssignDriverToAmbulance(amb.id, assignDrvId)
+                          .then(() => {
+                            setAssignDrvId(null);
+                            setActionMsg(`Assigned ${amb.vehicle_number}.`);
+                            return loadOverview(true);
+                          })
+                          .catch((e) => setError(e instanceof Error ? e.message : 'Assign failed.'));
+                      }}
+                      className="p-3 rounded-xl bg-slate-100 border border-slate-200"
+                    >
+                      <Text className="text-xs font-bold text-[#172033]">
+                        {amb.vehicle_number} ({amb.vehicle_type})
+                      </Text>
+                    </Pressable>
+                  ))
+              )}
+            </ScrollView>
+            <Pressable onPress={() => setAssignDrvId(null)} className="min-h-[42px] rounded-xl bg-slate-200 items-center justify-center mt-1">
               <Text className="text-xs font-bold text-slate-800">Close</Text>
             </Pressable>
           </View>
@@ -1533,15 +1626,15 @@ export default function AdminHomeScreen() {
       {/* Provision Driver Modal */}
       <Modal visible={drvModalOpen} transparent animationType="fade" onRequestClose={() => setDrvModalOpen(false)}>
         <View className="flex-1 bg-black/50 justify-center p-5">
-          <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200 gap-3">
-            <Text className="text-lg font-bold text-slate-900">Provision Driver Account</Text>
-            <TextInput value={newDrvName} onChangeText={setNewDrvName} placeholder="Full Name" className="rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-900" />
-            <TextInput value={newDrvEmail} onChangeText={setNewDrvEmail} placeholder="Email" autoCapitalize="none" keyboardType="email-address" className="rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-900" />
-            <TextInput value={newDrvPhone} onChangeText={setNewDrvPhone} placeholder="Phone (optional)" keyboardType="phone-pad" className="rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-900" />
-            <TextInput value={newDrvPassword} onChangeText={setNewDrvPassword} placeholder="Temporary Password" secureTextEntry className="rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-900" />
+          <View className="bg-white rounded-3xl p-5 border border-slate-200 gap-3">
+            <Text className="text-lg font-heading font-bold text-slate-900">Provision Driver Account</Text>
+            <TextInput value={newDrvName} onChangeText={setNewDrvName} placeholder="Full Name" placeholderTextColor="#94A3B8" className="rounded-xl border border-slate-200 bg-slate-100 px-3 py-2.5 text-sm text-slate-900" />
+            <TextInput value={newDrvEmail} onChangeText={setNewDrvEmail} placeholder="Email" placeholderTextColor="#94A3B8" autoCapitalize="none" keyboardType="email-address" className="rounded-xl border border-slate-200 bg-slate-100 px-3 py-2.5 text-sm text-slate-900" />
+            <TextInput value={newDrvPhone} onChangeText={setNewDrvPhone} placeholder="Phone (optional)" placeholderTextColor="#94A3B8" keyboardType="phone-pad" className="rounded-xl border border-slate-200 bg-slate-100 px-3 py-2.5 text-sm text-slate-900" />
+            <TextInput value={newDrvPassword} onChangeText={setNewDrvPassword} placeholder="Temporary Password" placeholderTextColor="#94A3B8" secureTextEntry className="rounded-xl border border-slate-200 bg-slate-100 px-3 py-2.5 text-sm text-slate-900" />
             <View className="flex-row gap-3 mt-1">
-              <Pressable onPress={() => setDrvModalOpen(false)} className="flex-1 min-h-[44px] rounded-xl bg-slate-100 items-center justify-center">
-                <Text className="text-sm font-semibold text-slate-800">Cancel</Text>
+              <Pressable onPress={() => setDrvModalOpen(false)} className="flex-1 min-h-[44px] rounded-xl bg-slate-100 border border-slate-200 items-center justify-center">
+                <Text className="text-sm font-semibold text-slate-600">Cancel</Text>
               </Pressable>
               <Pressable
                 disabled={submittingModal}
@@ -1566,7 +1659,7 @@ export default function AdminHomeScreen() {
                 }}
                 className="flex-1 min-h-[44px] rounded-xl bg-info items-center justify-center"
               >
-                <Text className="text-sm font-bold text-white">{submittingModal ? 'Creating...' : 'Provision'}</Text>
+                <Text className="text-sm font-bold text-slate-900">{submittingModal ? 'Creating...' : 'Provision'}</Text>
               </Pressable>
             </View>
           </View>
@@ -1576,12 +1669,12 @@ export default function AdminHomeScreen() {
       {/* Add Hospital Modal */}
       <Modal visible={hospModalOpen} transparent animationType="fade" onRequestClose={() => setHospModalOpen(false)}>
         <View className="flex-1 bg-black/50 justify-center p-5">
-          <View className="bg-bgSurface rounded-3xl p-5 border border-slate-200 gap-3">
-            <Text className="text-lg font-bold text-slate-900">Add Hospital</Text>
-            <TextInput value={newHospName} onChangeText={setNewHospName} placeholder="Hospital Name" className="rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-900" />
-            <TextInput value={newHospAddr} onChangeText={setNewHospAddr} placeholder="Branch Address" className="rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-900" />
-            <TextInput value={newHospLat} onChangeText={setNewHospLat} keyboardType="numeric" placeholder="Latitude" className="rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-900" />
-            <TextInput value={newHospLng} onChangeText={setNewHospLng} keyboardType="numeric" placeholder="Longitude" className="rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-900" />
+          <View className="bg-white rounded-3xl p-5 border border-slate-200 gap-3">
+            <Text className="text-lg font-heading font-bold text-slate-900">Add Hospital</Text>
+            <TextInput value={newHospName} onChangeText={setNewHospName} placeholder="Hospital Name" placeholderTextColor="#94A3B8" className="rounded-xl border border-slate-200 bg-slate-100 px-3 py-2.5 text-sm text-slate-900" />
+            <TextInput value={newHospAddr} onChangeText={setNewHospAddr} placeholder="Branch Address" placeholderTextColor="#94A3B8" className="rounded-xl border border-slate-200 bg-slate-100 px-3 py-2.5 text-sm text-slate-900" />
+            <TextInput value={newHospLat} onChangeText={setNewHospLat} keyboardType="numeric" placeholder="Latitude" placeholderTextColor="#94A3B8" className="rounded-xl border border-slate-200 bg-slate-100 px-3 py-2.5 text-sm text-slate-900" />
+            <TextInput value={newHospLng} onChangeText={setNewHospLng} keyboardType="numeric" placeholder="Longitude" placeholderTextColor="#94A3B8" className="rounded-xl border border-slate-200 bg-slate-100 px-3 py-2.5 text-sm text-slate-900" />
             <View className="flex-row flex-wrap gap-1.5">
               {(['general', 'cardiac', 'trauma', 'maternity'] as const).map((cap) => {
                 const active = newHospCaps.includes(cap);
@@ -1593,16 +1686,16 @@ export default function AdminHomeScreen() {
                         prev.includes(cap) ? prev.filter((c) => c !== cap) : [...prev, cap]
                       )
                     }
-                    className={`px-2.5 py-1 rounded-full ${active ? 'bg-slate-900' : 'bg-slate-100'}`}
+                    className={`px-2.5 py-1 rounded-full ${active ? 'bg-info' : 'bg-slate-100 border border-slate-200'}`}
                   >
-                    <Text className={`text-[10px] font-bold uppercase ${active ? 'text-white' : 'text-slate-700'}`}>{cap}</Text>
+                    <Text className={`text-[10px] font-bold uppercase ${active ? 'text-white' : 'text-slate-600'}`}>{cap}</Text>
                   </Pressable>
                 );
               })}
             </View>
             <View className="flex-row gap-3 mt-1">
-              <Pressable onPress={() => setHospModalOpen(false)} className="flex-1 min-h-[44px] rounded-xl bg-slate-100 items-center justify-center">
-                <Text className="text-sm font-semibold text-slate-800">Cancel</Text>
+              <Pressable onPress={() => setHospModalOpen(false)} className="flex-1 min-h-[44px] rounded-xl bg-slate-100 border border-slate-200 items-center justify-center">
+                <Text className="text-sm font-semibold text-slate-600">Cancel</Text>
               </Pressable>
               <Pressable
                 disabled={submittingModal}
@@ -1627,7 +1720,190 @@ export default function AdminHomeScreen() {
                 }}
                 className="flex-1 min-h-[44px] rounded-xl bg-info items-center justify-center"
               >
-                <Text className="text-sm font-bold text-white">{submittingModal ? 'Saving...' : 'Create'}</Text>
+                <Text className="text-sm font-bold text-slate-900">{submittingModal ? 'Saving...' : 'Create'}</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Edit Ambulance Modal */}
+      <Modal visible={Boolean(editAmbId)} transparent animationType="fade" onRequestClose={() => setEditAmbId(null)}>
+        <View className="flex-1 bg-black/50 justify-center px-5">
+          <View className="rounded-2xl bg-white p-5 border border-slate-200 gap-3 shadow-sm">
+            <Text className="font-heading text-lg font-bold text-slate-900">Edit Ambulance Unit</Text>
+            <TextInput
+              value={editVehNum}
+              onChangeText={setEditVehNum}
+              placeholder="Vehicle Number (e.g. MH-12-RN-0101)"
+              placeholderTextColor="#94A3B8"
+              className="rounded-xl border border-slate-200 bg-slate-100 px-3 py-2.5 text-sm text-slate-900"
+            />
+            <View className="flex-row gap-2">
+              {(['BLS', 'ALS', 'ICU'] as const).map((t) => (
+                <Pressable
+                  key={t}
+                  onPress={() => setEditVehType(t)}
+                  className={`flex-1 py-2 rounded-lg border items-center ${
+                    editVehType === t ? 'bg-info border-info' : 'bg-slate-100 border-slate-200'
+                  }`}
+                >
+                  <Text className={`text-xs font-bold ${editVehType === t ? 'text-white' : 'text-slate-600'}`}>
+                    {t}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+            <View className="flex-row gap-2">
+              <TextInput
+                value={editVehLat}
+                onChangeText={setEditVehLat}
+                placeholder="Latitude"
+                placeholderTextColor="#94A3B8"
+                keyboardType="numeric"
+                className="flex-1 rounded-xl border border-slate-200 bg-slate-100 px-3 py-2.5 text-sm text-slate-900"
+              />
+              <TextInput
+                value={editVehLng}
+                onChangeText={setEditVehLng}
+                placeholder="Longitude"
+                placeholderTextColor="#94A3B8"
+                keyboardType="numeric"
+                className="flex-1 rounded-xl border border-slate-200 bg-slate-100 px-3 py-2.5 text-sm text-slate-900"
+              />
+            </View>
+            <View className="flex-row gap-3 mt-1">
+              <Pressable onPress={() => setEditAmbId(null)} className="flex-1 min-h-[44px] rounded-xl bg-slate-100 border border-slate-200 items-center justify-center">
+                <Text className="text-sm font-semibold text-slate-600">Cancel</Text>
+              </Pressable>
+              <Pressable
+                disabled={submittingModal}
+                onPress={() => {
+                  if (!editAmbId) return;
+                  const lat = Number(editVehLat);
+                  const lng = Number(editVehLng);
+                  if (!editVehNum.trim() || !Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+                    setError('Enter valid vehicle number and coordinates (-90..90, -180..180).');
+                    return;
+                  }
+                  setSubmittingModal(true);
+                  void adminUpdateAmbulance({
+                    ambulanceId: editAmbId,
+                    vehicleNumber: editVehNum.trim(),
+                    vehicleType: editVehType,
+                    lat,
+                    lng,
+                  })
+                    .then(() => {
+                      setEditAmbId(null);
+                      setActionMsg('Ambulance unit updated.');
+                      return loadOverview(true);
+                    })
+                    .catch((e) => setError(e instanceof Error ? e.message : 'Failed to update ambulance.'))
+                    .finally(() => setSubmittingModal(false));
+                }}
+                className="flex-1 min-h-[44px] rounded-xl bg-info items-center justify-center"
+              >
+                <Text className="text-sm font-bold text-slate-900">{submittingModal ? 'Saving...' : 'Save'}</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Edit Hospital Modal */}
+      <Modal visible={Boolean(editHospId)} transparent animationType="fade" onRequestClose={() => setEditHospId(null)}>
+        <View className="flex-1 bg-black/50 justify-center px-5">
+          <View className="rounded-2xl bg-white p-5 border border-slate-200 gap-3 shadow-sm">
+            <Text className="font-heading text-lg font-bold text-slate-900">Edit Hospital</Text>
+            <TextInput
+              value={editHospName}
+              onChangeText={setEditHospName}
+              placeholder="Hospital Name"
+              placeholderTextColor="#94A3B8"
+              className="rounded-xl border border-slate-200 bg-slate-100 px-3 py-2.5 text-sm text-slate-900"
+            />
+            <TextInput
+              value={editHospAddr}
+              onChangeText={setEditHospAddr}
+              placeholder="Branch Address"
+              placeholderTextColor="#94A3B8"
+              className="rounded-xl border border-slate-200 bg-slate-100 px-3 py-2.5 text-sm text-slate-900"
+            />
+            <View className="flex-row gap-2">
+              <TextInput
+                value={editHospLat}
+                onChangeText={setEditHospLat}
+                placeholder="Latitude"
+                placeholderTextColor="#94A3B8"
+                keyboardType="numeric"
+                className="flex-1 rounded-xl border border-slate-200 bg-slate-100 px-3 py-2.5 text-sm text-slate-900"
+              />
+              <TextInput
+                value={editHospLng}
+                onChangeText={setEditHospLng}
+                placeholder="Longitude"
+                placeholderTextColor="#94A3B8"
+                keyboardType="numeric"
+                className="flex-1 rounded-xl border border-slate-200 bg-slate-100 px-3 py-2.5 text-sm text-slate-900"
+              />
+            </View>
+            <View className="flex-row flex-wrap gap-2">
+              {(['cardiac', 'trauma', 'maternity', 'general'] as const).map((cap) => {
+                const selected = editHospCaps.includes(cap);
+                return (
+                  <Pressable
+                    key={cap}
+                    onPress={() =>
+                      setEditHospCaps((prev) =>
+                        selected ? prev.filter((c) => c !== cap) : [...prev, cap]
+                      )
+                    }
+                    className={`px-3 py-1.5 rounded-lg border ${
+                      selected ? 'bg-info border-info' : 'bg-slate-100 border-slate-200'
+                    }`}
+                  >
+                    <Text className={`text-xs font-bold capitalize ${selected ? 'text-white' : 'text-slate-600'}`}>
+                      {cap}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <View className="flex-row gap-3 mt-1">
+              <Pressable onPress={() => setEditHospId(null)} className="flex-1 min-h-[44px] rounded-xl bg-slate-100 border border-slate-200 items-center justify-center">
+                <Text className="text-sm font-semibold text-slate-600">Cancel</Text>
+              </Pressable>
+              <Pressable
+                disabled={submittingModal}
+                onPress={() => {
+                  if (!editHospId) return;
+                  const lat = Number(editHospLat);
+                  const lng = Number(editHospLng);
+                  if (!editHospName.trim() || !editHospAddr.trim() || !Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+                    setError('Enter valid hospital name, address, and coordinates (-90..90, -180..180).');
+                    return;
+                  }
+                  setSubmittingModal(true);
+                  void adminUpdateHospital({
+                    hospitalId: editHospId,
+                    name: editHospName.trim(),
+                    branchAddress: editHospAddr.trim(),
+                    lat,
+                    lng,
+                    capabilities: editHospCaps,
+                  })
+                    .then(() => {
+                      setEditHospId(null);
+                      setActionMsg('Hospital updated.');
+                      return loadOverview(true);
+                    })
+                    .catch((e) => setError(e instanceof Error ? e.message : 'Failed to update hospital.'))
+                    .finally(() => setSubmittingModal(false));
+                }}
+                className="flex-1 min-h-[44px] rounded-xl bg-info items-center justify-center"
+              >
+                <Text className="text-sm font-bold text-slate-900">{submittingModal ? 'Saving...' : 'Save'}</Text>
               </Pressable>
             </View>
           </View>
