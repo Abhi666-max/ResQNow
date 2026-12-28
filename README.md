@@ -23,7 +23,7 @@ ResQNow is a smart ambulance booking and emergency response platform designed to
 Download the standalone Android release APK from GitHub Releases:
 
 - **Latest Release:** [ResQNow v1.0.0 — Android Release](https://github.com/Abhi666-max/ResQNow/releases/tag/v1.0.0)
-- **Direct APK Download:** [`ResQNow-v1.0.0-arm64.apk`](https://github.com/Abhi666-max/ResQNow/releases/download/v1.0.0/ResQNow-v1.0.0-arm64.apk) (48.82 MB)
+- **Direct APK Download:** [`app-release.apk`](https://github.com/Abhi666-max/ResQNow/releases/download/v1.0.0/app-release.apk) (48.82 MB)
 - **Compatibility:** **ARM64 (`arm64-v8a`) Android devices only** (`com.resqnow.app`)
 
 ---
