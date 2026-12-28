@@ -224,6 +224,19 @@ export async function adminUpdateHospital(params: {
   }
 }
 
+export async function adminSetDriverAvailability(
+  ambulanceId: string,
+  availability: 'online' | 'offline'
+): Promise<void> {
+  const { error } = await supabase.rpc('admin_set_driver_availability', {
+    p_ambulance_id: ambulanceId,
+    p_availability: availability,
+  });
+  if (error) {
+    throw new Error(`Unable to update driver availability: ${error.message}`);
+  }
+}
+
 export async function adminAssignDriverToAmbulance(
   ambulanceId: string,
   driverId: string | null

@@ -308,6 +308,13 @@ export type Database = {
         };
         Returns: Record<string, unknown>;
       };
+      admin_set_driver_availability: {
+        Args: {
+          p_ambulance_id: string;
+          p_availability: 'online' | 'offline';
+        };
+        Returns: Record<string, unknown>;
+      };
       reject_or_expire_dispatch_offer: {
         Args: {
           p_offer_id: string;

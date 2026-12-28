@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Image, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Alert, Image, Modal, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { supabase } from '@/services/supabase';
 import { useAuthStore } from '@/stores/authStore';
@@ -50,6 +50,20 @@ export default function AdminProfileScreen() {
 
   const handleSignOut = () => {
     if (signingOut) return;
+    if (Platform.OS === 'web') {
+      const confirmed =
+        typeof window !== 'undefined'
+          ? window.confirm('Are you sure you want to sign out of your administrator account?')
+          : true;
+      if (!confirmed) return;
+      setSigningOut(true);
+      void signOut()
+        .then(() => {
+          router.replace('/(auth)/welcome');
+        })
+        .finally(() => setSigningOut(false));
+      return;
+    }
     Alert.alert('Sign Out', 'Are you sure you want to sign out of your administrator account?', [
       { text: 'Cancel', style: 'cancel' },
       {
@@ -87,6 +101,7 @@ export default function AdminProfileScreen() {
         <View className="bg-white rounded-2xl p-5 border border-[#E2E8F0] flex-row items-center gap-4">
           <Image
             source={require('../../../assets/images/admin-avatar.jpg')}
+            style={{ width: 56, height: 56, borderRadius: 16 }}
             className="w-14 h-14 rounded-2xl border border-emerald-200"
             resizeMode="cover"
           />

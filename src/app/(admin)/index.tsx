@@ -21,6 +21,7 @@ import { RoleHeaderBar } from '@/components/RoleHeaderBar';
 import { SimulatedBadge } from '@/components/SimulatedBadge';
 import {
   adminAssignDriverToAmbulance,
+  adminSetDriverAvailability,
   adminCancelRequest,
   adminCreateAmbulance,
   adminUpdateAmbulance,
@@ -714,6 +715,41 @@ export default function AdminHomeScreen() {
                       </View>
                       {linked ? (
                         <View className="flex-row items-center gap-1.5">
+                          <Pressable
+                            onPress={() => {
+                              const nextAvail =
+                                linked.driver_availability === 'online' ? 'offline' : 'online';
+                              void adminSetDriverAvailability(linked.id, nextAvail)
+                                .then(() => {
+                                  setActionMsg(
+                                    `${drv.full_name} set ${nextAvail}.`
+                                  );
+                                  return loadOverview(true);
+                                })
+                                .catch((err) =>
+                                  setError(
+                                    err instanceof Error
+                                      ? err.message
+                                      : 'Unable to update driver availability.'
+                                  )
+                                );
+                            }}
+                            className={`px-2.5 py-1 rounded-lg border ${
+                              linked.driver_availability === 'online'
+                                ? 'bg-teal-50 border-teal-200'
+                                : 'bg-slate-200 border-slate-300'
+                            }`}
+                          >
+                            <Text
+                              className={`text-[10px] font-bold capitalize ${
+                                linked.driver_availability === 'online'
+                                  ? 'text-teal-700'
+                                  : 'text-slate-700'
+                              }`}
+                            >
+                              {linked.driver_availability === 'online' ? 'Online' : 'Offline'}
+                            </Text>
+                          </Pressable>
                           <Pressable
                             onPress={() => {
                               setSelectedMapEntity({ kind: 'driver', id: linked.id });

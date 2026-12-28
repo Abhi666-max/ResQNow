@@ -49,6 +49,7 @@ export function AdminHeader({
       >
         <Image
           source={require('../../../assets/images/admin-avatar.jpg')}
+          style={{ width: 40, height: 40, borderRadius: 20 }}
           className="w-10 h-10"
           resizeMode="cover"
         />
