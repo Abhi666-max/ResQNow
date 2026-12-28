@@ -2,6 +2,7 @@
   <img src="assets/images/resqnow-logo.jpg" alt="ResQNow Logo" width="96" height="96" />
   <h1>ResQNow</h1>
   <p><strong>Smart Ambulance Booking &amp; Emergency Response Platform</strong></p>
+  <p><a href="https://resqnow-v1.vercel.app/">https://resqnow-v1.vercel.app/</a></p>
   <p>
     <img src="https://img.shields.io/badge/Expo-58.1.2-000020?logo=expo&logoColor=white" alt="Expo" />
     <img src="https://img.shields.io/badge/React%20Native-0.88.2-61DAFB?logo=react&logoColor=black" alt="React Native" />
