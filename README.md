@@ -228,5 +228,7 @@ git diff --check
 
 ## Credits & License
 
-- Built with Expo, React Native, Supabase, MapLibre, OpenFreeMap, OpenRouteService, OSRM, and Groq.
-- **License:** Reuse terms are not yet specified; all rights are reserved by the repository owner until a license file is added.
+- **Project Creator:** Abhijeet Kangane ([GitHub](https://github.com/Abhi666-max/ResQNow))
+- **Core Technologies:** [Expo](https://docs.expo.dev/), [React Native](https://reactnative.dev/), [Supabase](https://supabase.com/docs), [MapLibre](https://maplibre.org/), [NativeWind](https://www.nativewind.dev/), [TanStack Query](https://tanstack.com/query/latest), [Zustand](https://zustand-demo.pmnd.rs/)
+- **Routing, Maps & AI Services:** [OpenFreeMap](https://openfreemap.org/), [OpenRouteService](https://openrouteservice.org/), [OSRM](https://project-osrm.org/), [Groq](https://console.groq.com/docs)
+- **License:** Proprietary — Copyright (c) 2026 Abhijeet Kangane. All rights reserved. See [LICENSE](LICENSE) for full terms.
