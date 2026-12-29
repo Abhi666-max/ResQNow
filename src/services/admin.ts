@@ -148,6 +148,18 @@ export async function adminRetryDispatch(requestId: string): Promise<void> {
   }
 }
 
+export async function adminResetSimulatedAmbulance(
+  ambulanceId?: string
+): Promise<{ reset_count: number }> {
+  const { data, error } = await supabase.rpc('admin_reset_simulated_ambulance', {
+    p_ambulance_id: ambulanceId ?? null,
+  });
+  if (error) {
+    throw new Error(`Unable to reset simulated ambulance: ${error.message}`);
+  }
+  return (data as { reset_count: number } | null) ?? { reset_count: 0 };
+}
+
 export async function adminCreateAmbulance(params: {
   vehicleNumber: string;
   vehicleType: 'BLS' | 'ALS' | 'ICU' | 'Maternity';

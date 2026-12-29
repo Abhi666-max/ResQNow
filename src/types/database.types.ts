@@ -207,6 +207,18 @@ export type Database = {
         };
         Returns: Record<string, unknown>;
       };
+      admin_reset_simulated_ambulance: {
+        Args: {
+          p_ambulance_id?: string | null;
+        };
+        Returns: {
+          reset_count: number;
+        };
+      };
+      reconcile_idle_simulated_ambulances: {
+        Args: Record<string, never>;
+        Returns: number;
+      };
       create_and_dispatch_request: {
         Args: {
           p_lat: number;

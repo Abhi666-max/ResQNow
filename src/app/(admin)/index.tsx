@@ -33,6 +33,7 @@ import {
   type FleetOverview,
   seedSimulatedFleet,
   toggleAmbulanceActive,
+  adminResetSimulatedAmbulance,
   toggleHospitalActive,
   toggleHospitalVerification,
 } from '@/services/admin';
@@ -613,6 +614,37 @@ export default function AdminHomeScreen() {
                         {amb.is_active ? 'Active' : 'Disabled'}
                       </Text>
                     </Pressable>
+                    {amb.is_simulated ? (
+                      <Pressable
+                        onPress={() =>
+                          Alert.alert(
+                            'Reset to Base Location',
+                            `Reset ${amb.vehicle_number} to its default base chowk?`,
+                            [
+                              { text: 'Cancel', style: 'cancel' },
+                              {
+                                text: 'Reset',
+                                onPress: () =>
+                                  void adminResetSimulatedAmbulance(amb.id)
+                                    .then(() => {
+                                      Alert.alert('Reset Complete', `${amb.vehicle_number} returned to base location.`);
+                                      return loadOverview(true);
+                                    })
+                                    .catch((err: unknown) => {
+                                      Alert.alert(
+                                        'Reset Failed',
+                                        err instanceof Error ? err.message : 'Unable to reset ambulance.'
+                                      );
+                                    }),
+                              },
+                            ]
+                          )
+                        }
+                        className="px-2.5 py-1 rounded-lg border bg-purple-50 border-purple-200"
+                      >
+                        <Text className="text-[10px] font-bold text-simulated">Reset Base</Text>
+                      </Pressable>
+                    ) : null}
                     <Pressable
                       onPress={() => {
                         setEditAmbId(amb.id);

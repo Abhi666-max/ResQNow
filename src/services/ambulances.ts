@@ -9,11 +9,21 @@ export interface NearbyAmbulanceSummary {
   distance_meters: number;
 }
 
+export async function reconcileIdleSimulatedAmbulances(): Promise<void> {
+  const { error } = await supabase.rpc('reconcile_idle_simulated_ambulances');
+  if (error) {
+    // Best-effort reconciliation; do not block nearby ambulance summary if RPC is not yet deployed
+    return;
+  }
+}
+
 export async function fetchNearbyAmbulanceSummary(
   lat: number,
   lng: number,
   radiusMeters = 25000
 ): Promise<NearbyAmbulanceSummary[]> {
+  await reconcileIdleSimulatedAmbulances();
+
   const { data, error } = await supabase.rpc('get_nearby_ambulance_summary', {
     p_lat: lat,
     p_lng: lng,
