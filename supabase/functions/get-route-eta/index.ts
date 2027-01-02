@@ -162,14 +162,20 @@ Deno.serve(async (req: Request) => {
     route = await fetchFromOSRM(body);
   }
   if (!route) {
-    const dist = haversineMeters(body.originLat, body.originLng, body.destLat, body.destLng);
-    const duration = Math.max(60, Math.round((dist / 1000 / 30) * 3600));
-    route = {
-      distance_meters: dist,
-      duration_seconds: duration,
-      route_points: interpolatePoints(body.originLng, body.originLat, body.destLng, body.destLat),
-      source: 'fallback',
-    };
+    return new Response(
+      JSON.stringify({
+        error: 'ROUTE_UNAVAILABLE',
+        message: 'Unable to calculate a road route right now.',
+        distance_meters: 0,
+        duration_seconds: 0,
+        route_points: [],
+        source: 'fallback',
+      }),
+      {
+        status: 503,
+        headers: { 'Content-Type': 'application/json' },
+      }
+    );
   }
 
   if (body.requestId && body.initSimulation && serviceRoleKey) {

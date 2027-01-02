@@ -2,6 +2,7 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Alert, Image, Modal, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { AppButton } from '@/components/AppButton';
 import { supabase } from '@/services/supabase';
 import { useAuthStore } from '@/stores/authStore';
 
@@ -80,9 +81,13 @@ export default function AdminProfileScreen() {
   return (
     <SafeAreaView className="flex-1 bg-[#F8FAFC]">
       <View className="flex-row items-center justify-between px-4 py-3 bg-white border-b border-[#E2E8F0]">
-        <Pressable onPress={() => router.back()} className="min-h-[38px] px-2 justify-center">
-          <Text className="text-sm font-semibold text-emerald-700">← Back</Text>
-        </Pressable>
+        <AppButton
+          label="← Back"
+          variant="outline"
+          size="sm"
+          fullWidth={false}
+          onPress={() => router.back()}
+        />
         <View className="items-center">
           <Text className="text-base font-heading font-bold text-[#172033]">
             System Administration
@@ -135,17 +140,18 @@ export default function AdminProfileScreen() {
             <Text className="text-xs font-bold uppercase tracking-wider text-[#64748B]">
               Administrator Identity
             </Text>
-            <Pressable
+            <AppButton
+              label="Edit Profile"
+              variant="outline"
+              size="sm"
+              fullWidth={false}
               onPress={() => {
                 setEditName(profile?.full_name ?? '');
                 setEditPhone(profile?.phone ?? '');
                 setEditError(null);
                 setEditOpen(true);
               }}
-              className="px-3 py-1 rounded-lg bg-emerald-50 border border-emerald-200"
-            >
-              <Text className="text-[11px] font-bold text-emerald-700">Edit Profile</Text>
-            </Pressable>
+            />
           </View>
           <View className="flex-row justify-between py-2.5 border-b border-[#E2E8F0]">
             <Text className="text-xs text-[#475569]">Administrator Name</Text>
@@ -180,15 +186,13 @@ export default function AdminProfileScreen() {
           <Text className="text-xs font-bold uppercase tracking-wider text-[#64748B]">
             Security &amp; Session
           </Text>
-          <Pressable
+          <AppButton
+            label={signingOut ? 'Signing out...' : 'Sign Out'}
+            variant="destructive"
+            size="md"
+            loading={signingOut}
             onPress={handleSignOut}
-            disabled={signingOut}
-            className="min-h-[46px] rounded-xl bg-rose-50 border border-rose-200 items-center justify-center active:bg-rose-100"
-          >
-            <Text className="text-sm font-bold text-emergencyDark">
-              {signingOut ? 'Signing out...' : 'Sign Out'}
-            </Text>
-          </Pressable>
+          />
         </View>
       </ScrollView>
 
@@ -223,21 +227,23 @@ export default function AdminProfileScreen() {
               />
             </View>
             <View className="flex-row gap-3 mt-1">
-              <Pressable
+              <AppButton
+                label="Cancel"
+                variant="outline"
+                size="md"
+                fullWidth={false}
+                className="flex-1"
                 onPress={() => setEditOpen(false)}
-                className="flex-1 min-h-[44px] rounded-xl bg-slate-100 border border-[#E2E8F0] items-center justify-center"
-              >
-                <Text className="text-sm font-semibold text-[#475569]">Cancel</Text>
-              </Pressable>
-              <Pressable
+              />
+              <AppButton
+                label={saving ? 'Saving...' : 'Save'}
+                variant="success"
+                size="md"
+                fullWidth={false}
+                className="flex-1"
+                loading={saving}
                 onPress={() => void handleSaveProfile()}
-                disabled={saving}
-                className="flex-1 min-h-[44px] rounded-xl bg-emerald-600 items-center justify-center"
-              >
-                <Text className="text-sm font-bold text-white">
-                  {saving ? 'Saving...' : 'Save'}
-                </Text>
-              </Pressable>
+              />
             </View>
           </View>
         </View>

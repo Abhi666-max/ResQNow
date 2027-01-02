@@ -10,7 +10,9 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { AppButton } from '@/components/AppButton';
 import { EditProfileModal } from '@/components/EditProfileModal';
+import { SimulatedBadge } from '@/components/SimulatedBadge';
 import { type AppLanguage, DRIVER_STRINGS } from '@/i18n/driverStrings';
 import type { EmergencyRequestRow } from '@/services/dispatch';
 import {
@@ -113,9 +115,13 @@ export default function DriverProfileScreen() {
   return (
     <SafeAreaView className="flex-1 bg-slate-50">
       <View className="flex-row items-center justify-between px-4 py-3 bg-white border-b border-slate-200">
-        <Pressable onPress={() => router.back()} className="min-h-[40px] px-2 justify-center">
-          <Text className="text-sm font-semibold text-indigo-400">← Back</Text>
-        </Pressable>
+        <AppButton
+          label="← Back"
+          variant="outline"
+          size="sm"
+          fullWidth={false}
+          onPress={() => router.back()}
+        />
         <Text className="text-base font-heading font-bold text-slate-900">Profile</Text>
         <View className="w-12" />
       </View>
@@ -182,12 +188,13 @@ export default function DriverProfileScreen() {
               </View>
             </>
           )}
-          <Pressable
+          <AppButton
+            label="Edit Profile"
+            variant="info"
+            size="md"
+            className="mt-2"
             onPress={() => setEditVisible(true)}
-            className="min-h-[46px] rounded-2xl bg-info items-center justify-center mt-2"
-          >
-            <Text className="text-sm font-bold text-white">Edit Profile</Text>
-          </Pressable>
+          />
         </View>
 
         <View className="bg-white rounded-3xl p-5 border border-slate-200 gap-3">
@@ -308,9 +315,12 @@ export default function DriverProfileScreen() {
                 className="rounded-2xl bg-slate-100 border border-slate-200 p-3 flex-row items-center justify-between"
               >
                 <View className="flex-1 pr-2">
-                  <Text className="text-xs font-bold text-slate-900 uppercase">
-                    {item.emergency_type} • {item.status.replace('_', ' ')}
-                  </Text>
+                  <View className="flex-row items-center gap-2 flex-wrap">
+                    <Text className="text-xs font-bold text-slate-900 uppercase">
+                      {item.emergency_type} • {item.status.replace('_', ' ')}
+                    </Text>
+                    {item.is_simulated ? <SimulatedBadge /> : null}
+                  </View>
                   <Text className="text-[11px] text-slate-500 mt-0.5">
                     {item.hospital_name ?? `${item.pickup_lat.toFixed(3)}, ${item.pickup_lng.toFixed(3)}`}
                   </Text>
@@ -323,15 +333,14 @@ export default function DriverProfileScreen() {
           )}
         </View>
 
-        <Pressable
+        <AppButton
+          label={signingOut ? 'Signing out...' : 'Sign Out'}
+          variant="destructive"
+          size="md"
+          className="mb-4"
+          loading={signingOut}
           onPress={confirmSignOut}
-          disabled={signingOut}
-          className="min-h-[48px] rounded-2xl bg-rose-50 border border-rose-200 items-center justify-center mb-4"
-        >
-          <Text className="text-sm font-bold text-emergencyDark">
-            {signingOut ? 'Signing out...' : 'Sign Out'}
-          </Text>
-        </Pressable>
+        />
       </ScrollView>
 
       <EditProfileModal visible={editVisible} onClose={() => setEditVisible(false)} />

@@ -15,7 +15,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ETACountdownCard } from '@/components/ETACountdownCard';
 import { RoleHeaderBar } from '@/components/RoleHeaderBar';
 import { SimulatedBadge } from '@/components/SimulatedBadge';
+import { AppButton } from '@/components/AppButton';
 import { TripChatModal } from '@/components/TripChatModal';
+import { TripMap } from '@/components/TripMap';
 import { TripFeedbackCard } from '@/components/TripFeedbackCard';
 import { useRealtimeTrip } from '@/hooks/useRealtimeTrip';
 import { useSimulationTicker } from '@/hooks/useSimulationTicker';
@@ -27,6 +29,7 @@ import {
   startSimulatedHospitalTransit,
 } from '@/services/dispatch';
 import { fetchRouteEta, type RouteEtaResult } from '@/services/routing';
+import { supabase } from '@/services/supabase';
 import { useAuthStore } from '@/stores/authStore';
 import {
   calculateBearingDegrees,
@@ -74,6 +77,25 @@ export default function PatientTrackingScreen() {
     enabled: Boolean(requestId),
   });
 
+  const driverId = data?.ambulance?.driver_id ?? null;
+  const { data: driverProfile } = useQuery<{ full_name: string | null; phone: string | null } | null>({
+    queryKey: ['driver-contact', requestId, driverId],
+    enabled: Boolean(requestId && driverId),
+    queryFn: async () => {
+      const { data: row, error } = await supabase.rpc('get_assigned_driver_contact', {
+        p_request_id: requestId!,
+      });
+      if (error || !row || typeof row !== 'object') {
+        return null;
+      }
+      const contact = row as { full_name?: string | null; phone?: string | null };
+      return {
+        full_name: contact.full_name ?? null,
+        phone: contact.phone ?? null,
+      };
+    },
+  });
+
   const handleRealtimeUpdate = useCallback(() => {
     void refetch();
   }, [refetch]);
@@ -88,6 +110,7 @@ export default function PatientTrackingScreen() {
     requestId,
     isSimulated: Boolean(data?.request.is_simulated),
     status: data?.request.status,
+    routePoints: routeEta?.route_points ?? null,
     onStepped: handleRealtimeUpdate,
   });
 
@@ -109,29 +132,43 @@ export default function PatientTrackingScreen() {
     return () => clearInterval(id);
   }, [requestId, data?.request.status, refetch]);
 
-  // Fetch route & ETA on dispatch and every 20 seconds while active
+  const lastRouteStatusRef = useRef<string | null>(null);
+
+  // Fetch route & ETA on dispatch, immediately on status change (e.g. arrived -> in_transit),
+  // and every 20 seconds while active.
   useEffect(() => {
     const req = data?.request;
     const amb = data?.ambulance;
     if (!req || !amb) return;
-    if (req.status !== 'assigned' && req.status !== 'en_route' && req.status !== 'in_transit') return;
+    if (req.status !== 'assigned' && req.status !== 'en_route' && req.status !== 'in_transit') {
+      lastRouteStatusRef.current = req.status;
+      setRouteEta(null);
+      return;
+    }
 
+    const statusChanged = lastRouteStatusRef.current !== req.status;
     const now = Date.now();
-    if (lastRouteFetchRef.current > 0 && now - lastRouteFetchRef.current < 20_000) {
+    if (!statusChanged && lastRouteFetchRef.current > 0 && now - lastRouteFetchRef.current < 20_000) {
       return;
     }
     lastRouteFetchRef.current = now;
+    lastRouteStatusRef.current = req.status;
 
     const isHospitalLeg = req.status === 'in_transit';
     const destLat = isHospitalLeg ? req.hospital_lat : req.pickup_lat;
     const destLng = isHospitalLeg ? req.hospital_lng : req.pickup_lng;
-    if (destLat == null || destLng == null) return;
-
-    const shouldInit = !isHospitalLeg && Boolean(req.is_simulated) && !initializedSimRef.current;
-    if (shouldInit) {
-      initializedSimRef.current = true;
+    if (destLat == null || destLng == null) {
+      setRouteEta(null);
+      return;
     }
 
+    if (statusChanged) {
+      setRouteEta(null);
+    }
+
+    const shouldInit = false;
+
+    let active = true;
     void fetchRouteEta({
       originLat: amb.lat,
       originLng: amb.lng,
@@ -139,13 +176,25 @@ export default function PatientTrackingScreen() {
       destLng,
       requestId: req.id,
       initSimulation: shouldInit,
-    }).then(setRouteEta);
+    })
+      .then((res) => {
+        if (active) setRouteEta(res);
+      })
+      .catch(() => {
+        if (active && statusChanged) setRouteEta(null);
+      });
+
+    return () => {
+      active = false;
+    };
   }, [
     data?.request?.id,
     data?.request?.status,
     data?.request?.is_simulated,
     data?.request?.pickup_lat,
     data?.request?.pickup_lng,
+    data?.request?.hospital_lat,
+    data?.request?.hospital_lng,
     data?.ambulance?.lat,
     data?.ambulance?.lng,
   ]);
@@ -322,6 +371,9 @@ export default function PatientTrackingScreen() {
         destLat: hospital.lat,
         destLng: hospital.lng,
       });
+      if (route.source === 'fallback' || route.route_points.length < 2) {
+        throw new Error('Route unavailable. Unable to start hospital transit without a valid road route.');
+      }
       await startSimulatedHospitalTransit(requestId, hospital.id, route.route_points);
       lastRouteFetchRef.current = Date.now();
       setRouteEta(route);
@@ -338,7 +390,8 @@ export default function PatientTrackingScreen() {
   const canCancel =
     data?.request.status === 'requested' ||
     data?.request.status === 'assigned' ||
-    data?.request.status === 'en_route';
+    data?.request.status === 'en_route' ||
+    data?.request.status === 'arrived';
 
   const handleCancel = () => {
     if (!requestId || !canCancel || cancelling) return;
@@ -373,12 +426,24 @@ export default function PatientTrackingScreen() {
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-slate-50">
-      <RoleHeaderBar
-        role="patient"
-        onSignOut={handleSignOut}
-        isSigningOut={signingOut}
-      />
+    <SafeAreaView className="flex-1 bg-[#F4F6FA]">
+      <View className="flex-row items-center justify-between px-4 py-3 bg-white border-b border-slate-200">
+        <AppButton
+          label="← Back"
+          variant="outline"
+          size="sm"
+          fullWidth={false}
+          onPress={() => router.replace('/(patient)')}
+        />
+        <Text className="text-base font-heading font-bold text-[#172033]">
+          Live Tracking
+        </Text>
+        <View className="px-2.5 py-1 rounded-full bg-slate-100 border border-slate-200">
+          <Text className="text-[10px] font-bold uppercase text-slate-700">
+            {data?.request.status ? (STATUS_LABELS[data.request.status] ?? data.request.status) : 'Active'}
+          </Text>
+        </View>
+      </View>
 
       {isLoading ? (
         <View className="flex-1 justify-center items-center px-6">
@@ -396,106 +461,34 @@ export default function PatientTrackingScreen() {
             <Text className="text-sm text-slate-700 mt-1">
               {error instanceof Error ? error.message : 'Request details unavailable.'}
             </Text>
-            <Pressable
+            <AppButton
+              label="Back to Patient Home"
+              variant="outline"
+              size="md"
+              className="mt-4"
               onPress={() => router.replace('/(patient)')}
-              className="min-h-[48px] bg-white rounded-xl items-center justify-center mt-4 border border-slate-200"
-            >
-              <Text className="text-sm font-semibold text-slate-800">
-                Back to Patient Home
-              </Text>
-            </Pressable>
+            />
           </View>
         </View>
       ) : (
         <View className="flex-1">
           {/* Live MapLibre Tracking Map */}
           <View className="flex-1 min-h-[240px] relative">
-            {MapLibre ? (
-              <MapLibre.Map style={{ flex: 1 }} mapStyle={OPENFREEMAP_STYLE_URL}>
-                <MapLibre.Images
-                  images={{
-                    ambulance: require('@/assets/images/ambulance-top.png'),
-                  }}
-                />
-                <MapLibre.Camera
-                  initialViewState={{
-                    center: [
-                      data.ambulance?.lng ?? data.request.pickup_lng,
-                      data.ambulance?.lat ?? data.request.pickup_lat,
-                    ],
-                    zoom: 13.5,
-                  }}
-                />
-
-                <MapLibre.GeoJSONSource id="route-line-source" data={routeGeoJson}>
-                  <MapLibre.Layer
-                    id="route-line-layer"
-                    type="line"
-                    paint={{
-                      'line-color': '#2563EB',
-                      'line-width': 4,
-                      'line-opacity': 0.85,
-                    }}
-                  />
-                </MapLibre.GeoJSONSource>
-
-                <MapLibre.GeoJSONSource id="pickup-pin-source" data={pickupGeoJson}>
-                  <MapLibre.Layer
-                    id="pickup-pin-layer"
-                    type="circle"
-                    paint={{
-                      'circle-radius': 8,
-                      'circle-color': '#2563EB',
-                      'circle-stroke-width': 2.5,
-                      'circle-stroke-color': '#FFFFFF',
-                    }}
-                  />
-                </MapLibre.GeoJSONSource>
-
-                <MapLibre.GeoJSONSource id="hospital-pin-source" data={hospitalGeoJson}>
-                  <MapLibre.Layer
-                    id="hospital-pin-layer"
-                    type="circle"
-                    paint={{
-                      'circle-radius': 10,
-                      'circle-color': '#10B981',
-                      'circle-stroke-width': 2.5,
-                      'circle-stroke-color': '#FFFFFF',
-                    }}
-                  />
-                </MapLibre.GeoJSONSource>
-
-                <MapLibre.GeoJSONSource id="live-ambulance-source" data={ambulanceGeoJson}>
-                  <MapLibre.Layer
-                    id="live-ambulance-halo"
-                    type="circle"
-                  paint={{
-                    'circle-radius': 18,
-                    'circle-color': '#2563EB',
-                    'circle-opacity': 0.18,
-                  }}
-                />
-                <MapLibre.Layer
-                  id="live-ambulance-symbol"
-                  type="symbol"
-                  layout={{
-                    'icon-image': 'ambulance',
-                    'icon-size': 0.22,
-                    'icon-rotate': ['get', 'bearing'],
-                    'icon-rotation-alignment': 'map',
-                    'icon-allow-overlap': true,
-                    'icon-ignore-placement': true,
-                  }}
-                />
-              </MapLibre.GeoJSONSource>
-            </MapLibre.Map>
-            ) : (
-              <View className="flex-1 items-center justify-center bg-slate-100">
-                <Text className="text-xs text-slate-600">
-                  Live tracking map is available on the ResQNow mobile app.
-                </Text>
-              </View>
-            )}
+            <TripMap
+              ambulance={
+                data.ambulance
+                  ? { lat: data.ambulance.lat, lng: data.ambulance.lng }
+                  : null
+              }
+              pickup={{ lat: data.request.pickup_lat, lng: data.request.pickup_lng }}
+              hospital={
+                data.request.hospital_lat != null && data.request.hospital_lng != null
+                  ? { lat: data.request.hospital_lat, lng: data.request.hospital_lng }
+                  : null
+              }
+              status={data.request.status}
+              routeCoords={routeEta?.route_points ?? null}
+            />
 
             {/* Realtime Connection Pill */}
             <View className="absolute top-3 left-3 right-3 flex-row justify-between items-center">
@@ -557,12 +550,12 @@ export default function PatientTrackingScreen() {
                 <Text className="text-xs text-slate-700">
                   No eligible driver accepted this request. Please try again or dial 108 for real emergencies.
                 </Text>
-                <Pressable
+                <AppButton
+                  label="Try Again"
+                  variant="primary"
+                  size="sm"
                   onPress={() => router.replace('/(patient)')}
-                  className="min-h-[42px] rounded-xl bg-emergency items-center justify-center"
-                >
-                  <Text className="text-xs font-bold text-white">Try Again</Text>
-                </Pressable>
+                />
               </View>
             ) : (
               <ETACountdownCard
@@ -581,19 +574,38 @@ export default function PatientTrackingScreen() {
                       {data.ambulance.vehicle_number} ({data.ambulance.vehicle_type})
                     </Text>
                     <Text className="text-xs text-slate-600 mt-0.5">
-                      Driver: {data.ambulance.driver_name} •{' '}
+                      Driver: {driverProfile?.full_name || data.ambulance.driver_name || 'Assigned Driver'} •{' '}
                       {STATUS_LABELS[data.request.status] ?? data.request.status}
                     </Text>
                   </View>
                   {data.ambulance.is_simulated ? <SimulatedBadge label="SIM" /> : null}
                 </View>
                 {['assigned', 'en_route', 'arrived', 'in_transit'].includes(data.request.status) ? (
-                  <Pressable
-                    onPress={() => setChatVisible(true)}
-                    className="min-h-[42px] rounded-xl bg-white items-center justify-center mt-3"
-                  >
-                    <Text className="text-xs font-bold text-white">Message Driver</Text>
-                  </Pressable>
+                  <View className="flex-row gap-2.5 mt-3">
+                    <AppButton
+                      label="Message Driver"
+                      variant="info"
+                      size="sm"
+                      fullWidth={false}
+                      className="flex-1"
+                      onPress={() => setChatVisible(true)}
+                    />
+                    <AppButton
+                      label={driverProfile?.phone?.trim() ? 'Call Driver' : 'Call Unavailable'}
+                      variant={driverProfile?.phone?.trim() ? 'success' : 'outline'}
+                      size="sm"
+                      fullWidth={false}
+                      className="flex-1"
+                      onPress={() => {
+                        const phone = driverProfile?.phone?.trim();
+                        if (!phone) {
+                          Alert.alert('Unavailable', 'Driver phone number is not available.');
+                          return;
+                        }
+                        void Linking.openURL(`tel:${phone}`);
+                      }}
+                    />
+                  </View>
                 ) : null}
               </View>
             ) : null}
@@ -605,33 +617,22 @@ export default function PatientTrackingScreen() {
             ) : null}
 
             {canCancel ? (
-              <Pressable
+              <AppButton
+                label="Cancel Ambulance Request"
+                variant="secondary"
+                size="md"
+                loading={cancelling}
                 onPress={handleCancel}
-                disabled={cancelling}
-                className="min-h-[48px] rounded-2xl bg-slate-200 items-center justify-center active:bg-slate-300"
-              >
-                {cancelling ? (
-                  <ActivityIndicator color="#0F172A" />
-                ) : (
-                  <Text className="text-sm font-semibold text-slate-800">
-                    Cancel Ambulance Request
-                  </Text>
-                )}
-              </Pressable>
-            ) : data.request.status === 'arrived' && data.request.is_simulated ? (
-              <Pressable
-                onPress={() => void handleStartHospitalTransit()}
-                disabled={startingTransit}
-                className="min-h-[48px] rounded-2xl bg-emergency items-center justify-center"
-              >
-                {startingTransit ? (
-                  <ActivityIndicator color="#FFFFFF" />
-                ) : (
-                  <Text className="text-sm font-bold text-white">
-                    Start Hospital Transit (Demo)
-                  </Text>
-                )}
-              </Pressable>
+              />
+            ) : data.request.status === 'arrived' ? (
+              <View className="min-h-[48px] rounded-2xl bg-teal-50 border border-teal-200 items-center justify-center px-4 py-2.5">
+                <Text className="text-xs font-bold text-available text-center">
+                  Ambulance Arrived at Pickup
+                </Text>
+                <Text className="text-[11px] text-slate-600 text-center mt-0.5">
+                  Waiting for driver to start trip to hospital
+                </Text>
+              </View>
             ) : data.request.status === 'in_transit' ? (
               <View className="min-h-[48px] rounded-2xl bg-blue-50 border border-blue-200 items-center justify-center px-4 py-2.5">
                 <Text className="text-xs font-bold text-info text-center">
@@ -661,14 +662,12 @@ export default function PatientTrackingScreen() {
                     ) : null}
                   </View>
                 ) : null}
-                <Pressable
+                <AppButton
+                  label="Back to Patient Home"
+                  variant="info"
+                  size="md"
                   onPress={() => router.replace('/(patient)')}
-                  className="min-h-[48px] rounded-2xl bg-info items-center justify-center"
-                >
-                  <Text className="text-sm font-bold text-white">
-                    Back to Patient Home
-                  </Text>
-                </Pressable>
+                />
               </View>
             )}
 
@@ -676,14 +675,13 @@ export default function PatientTrackingScreen() {
               <Text className="text-[11px] text-slate-500">
                 Simulated trip • For real emergencies, dial 108
               </Text>
-              <Pressable
+              <AppButton
+                label="Call 108"
+                variant="outline"
+                size="sm"
+                fullWidth={false}
                 onPress={() => void Linking.openURL('tel:108')}
-                className="px-3 py-1.5 rounded-full bg-slate-100 border border-slate-200 active:bg-slate-200"
-              >
-                <Text className="text-[11px] font-bold text-slate-800">
-                  Call 108
-                </Text>
-              </Pressable>
+              />
             </View>
           </ScrollView>
         </View>

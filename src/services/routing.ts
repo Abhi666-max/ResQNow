@@ -1,9 +1,4 @@
 import { supabase } from '@/services/supabase';
-import {
-  estimateEtaSeconds,
-  haversineDistanceMeters,
-  interpolateRoutePoints,
-} from '@/utils/geo';
 
 export interface RouteEtaResult {
   distance_meters: number;
@@ -32,28 +27,23 @@ export async function fetchRouteEta(
       }
     );
 
-    if (!error && data && Array.isArray(data.route_points) && data.route_points.length >= 2) {
+    if (
+      !error &&
+      data &&
+      data.source !== 'fallback' &&
+      Array.isArray(data.route_points) &&
+      data.route_points.length >= 2
+    ) {
       return data;
     }
   } catch {
-    // Fall through to Haversine fallback
+    // Fall through to unavailable road-route response (never fabricate a straight line)
   }
 
-  const dist = haversineDistanceMeters(
-    params.originLat,
-    params.originLng,
-    params.destLat,
-    params.destLng
-  );
   return {
-    distance_meters: dist,
-    duration_seconds: estimateEtaSeconds(dist),
-    route_points: interpolateRoutePoints(
-      params.originLng,
-      params.originLat,
-      params.destLng,
-      params.destLat
-    ),
+    distance_meters: 0,
+    duration_seconds: 0,
+    route_points: [],
     source: 'fallback',
   };
 }

@@ -15,15 +15,9 @@ export interface Coordinates {
   lng: number;
 }
 
-// Keystone School of Engineering, Pune (Demo Location)
-export const KEYSTONE_CAMPUS_COORDS: Coordinates = {
-  lat: 18.447,
-  lng: 73.9374,
-};
-
 export function useLocation() {
   const [status, setStatus] = useState<LocationStatus>('loading');
-  const [coords, setCoords] = useState<Coordinates>(KEYSTONE_CAMPUS_COORDS);
+  const [coords, setCoords] = useState<Coordinates>({ lat: 0, lng: 0 });
   const [hasFix, setHasFix] = useState(false);
   const [locationLabel, setLocationLabel] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -102,11 +96,10 @@ export function useLocation() {
 
   const setDemoLocation = useCallback(() => {
     manualOverrideRef.current = true;
-    setCoords(KEYSTONE_CAMPUS_COORDS);
-    setHasFix(true);
-    setLocationLabel('Keystone School of Engineering (Demo)');
-    setStatus('demo');
-    setError(null);
+    setHasFix(false);
+    setLocationLabel(null);
+    setStatus('unavailable');
+    setError('Demo location is disabled. Enable GPS or enter manual coordinates.');
   }, []);
 
   useEffect(() => {

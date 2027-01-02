@@ -19,6 +19,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { AppButton } from '@/components/AppButton';
 import {
   type TripMessage,
   fetchTripMessages,
@@ -58,6 +59,10 @@ export default function DriverChatScreen() {
     }
 
     let active = true;
+    // Clear previous trip state immediately to prevent stale message leakage
+    setMessages([]);
+    setTranslatedIds({});
+    setText('');
     setLoading(true);
     setError(null);
 
@@ -184,13 +189,18 @@ export default function DriverChatScreen() {
   };
 
   const handleTranslate = async (msg: TripMessage) => {
-    if (!msg.body || translatedIds[msg.id]) return;
-    const translated = await translateMessageText(msg.body, language);
+    if (!msg.body) return;
+    const res = await translateMessageText(msg.body, language);
     setTranslatedIds((prev) => ({
       ...prev,
-      [msg.id]: translated,
+      [msg.id]: res.translatedText ?? 'Translation unavailable',
     }));
   };
+
+  // Clear cached translations when target language changes
+  useEffect(() => {
+    setTranslatedIds({});
+  }, [language]);
 
   useEffect(() => {
     if (!autoTranslateEnabled) return;
@@ -205,8 +215,8 @@ export default function DriverChatScreen() {
     let cancelled = false;
     void Promise.all(
       pending.map(async (m) => {
-        const translated = await translateMessageText(m.body ?? '', language);
-        return [m.id, translated] as const;
+        const res = await translateMessageText(m.body ?? '', language);
+        return [m.id, res.translatedText ?? 'Translation unavailable'] as const;
       })
     ).then((entries) => {
       if (cancelled) return;
@@ -226,12 +236,13 @@ export default function DriverChatScreen() {
   return (
     <SafeAreaView className="flex-1 bg-slate-50">
       <View className="flex-row items-center justify-between px-4 py-3 bg-white border-b border-slate-200">
-        <Pressable
+        <AppButton
+          label="← Active Trip"
+          variant="outline"
+          size="sm"
+          fullWidth={false}
           onPress={() => (router.canGoBack() ? router.back() : router.replace('/(driver)' as Href))}
-          className="min-h-[40px] px-2 justify-center"
-        >
-          <Text className="text-sm font-semibold text-indigo-400">← Active Trip</Text>
-        </Pressable>
+        />
         <Text className="text-base font-heading font-bold text-slate-900">Trip Chat</Text>
         <View className="w-20" />
       </View>
@@ -339,19 +350,15 @@ export default function DriverChatScreen() {
             className="flex-1 min-h-[44px] rounded-2xl border border-slate-200 bg-slate-100 px-3.5 text-sm text-slate-900"
           />
 
-          <Pressable
+          <AppButton
+            label="Send"
+            variant="info"
+            size="sm"
+            fullWidth={false}
+            loading={sending}
+            disabled={!text.trim()}
             onPress={() => void handleSendText()}
-            disabled={sending || !text.trim()}
-            className={`min-h-[44px] px-4 rounded-2xl items-center justify-center ${
-              sending || !text.trim() ? 'bg-slate-700' : 'bg-info'
-            }`}
-          >
-            {sending ? (
-              <ActivityIndicator color="#FFFFFF" />
-            ) : (
-              <Text className="text-xs font-bold text-white">Send</Text>
-            )}
-          </Pressable>
+          />
         </View>
       </KeyboardAvoidingView>
     </SafeAreaView>

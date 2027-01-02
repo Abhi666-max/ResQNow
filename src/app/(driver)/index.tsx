@@ -3,6 +3,7 @@ import { type Href, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   AppState,
   Linking,
   Modal,
@@ -14,10 +15,16 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { AppButton } from '@/components/AppButton';
 import { RoleHeaderBar } from '@/components/RoleHeaderBar';
 import { SimulatedBadge } from '@/components/SimulatedBadge';
 import { TripChatModal } from '@/components/TripChatModal';
+import { TripMap } from '@/components/TripMap';
 import { DRIVER_STRINGS } from '@/i18n/driverStrings';
+import {
+  selectHospitalForRequest,
+  startSimulatedHospitalTransit,
+} from '@/services/dispatch';
 import {
   acceptDispatchOffer,
   advanceDriverTripStatus,
@@ -34,8 +41,12 @@ import {
   updateDriverLocation,
 } from '@/services/driver';
 import { supabase } from '@/services/supabase';
+import { fetchRouteEta, type RouteEtaResult } from '@/services/routing';
 import { useAuthStore } from '@/stores/authStore';
+import { useSimulationTicker } from '@/hooks/useSimulationTicker';
 import { useDriverPrefsStore } from '@/stores/driverPrefsStore';
+import { formatDistance, formatEta } from '@/utils/geo';
+import MapLibre from '@/utils/maplibre';
 
 export default function DriverHomeScreen() {
   const router = useRouter();
@@ -59,6 +70,10 @@ export default function DriverHomeScreen() {
   const [advancingTrip, setAdvancingTrip] = useState(false);
   const [chatVisible, setChatVisible] = useState(false);
   const [gpsStatus, setGpsStatus] = useState<'checking' | 'active' | 'denied'>('checking');
+  const [navModalOpen, setNavModalOpen] = useState(false);
+  const [navRoute, setNavRoute] = useState<RouteEtaResult | null>(null);
+  const [navLoading, setNavLoading] = useState(false);
+  const lastNavRouteFetchRef = useRef<number>(0);
   const [locModalVisible, setLocModalVisible] = useState(false);
   const [manualLat, setManualLat] = useState('');
   const [manualLng, setManualLng] = useState('');
@@ -66,9 +81,25 @@ export default function DriverHomeScreen() {
   const [savingLoc, setSavingLoc] = useState(false);
   const [locSource, setLocSource] = useState<'gps' | 'manual'>('gps');
   const expiredSentRef = useRef<string | null>(null);
+  const refreshDriverStateRef = useRef<(() => void) | null>(null);
+
+  const handleSimStepped = useCallback(() => {
+    refreshDriverStateRef.current?.();
+  }, []);
+
+  useSimulationTicker({
+    requestId: activeTrip?.id,
+    isSimulated: Boolean(ambulance?.is_simulated),
+    status: activeTrip?.status,
+    routePoints: navRoute?.route_points ?? null,
+    onStepped: handleSimStepped,
+  });
 
   const refreshDriverState = useCallback(async (isRefresh = false) => {
     if (!user?.id) return;
+    refreshDriverStateRef.current = () => {
+      void refreshDriverState(true);
+    };
     if (isRefresh) setRefreshing(true);
     try {
       const amb = await fetchDriverAmbulance(user.id);
@@ -172,9 +203,79 @@ export default function DriverHomeScreen() {
     return () => clearInterval(id);
   }, [pendingOffer, responding, refreshDriverState]);
 
-  // Foreground GPS heartbeat every 10s while online so last_location_at stays fresh (< 60s)
+  const lastNavStatusRef = useRef<string | null>(null);
+
+  // Fetch in-app navigation route & ETA when navigation modal is open (throttled to 15s for GPS updates, immediate on open/status change)
   useEffect(() => {
-    if (!ambulance?.id || ambulance.driver_availability !== 'online') return;
+    if (!navModalOpen || !ambulance || !activeTrip) {
+      lastNavRouteFetchRef.current = 0;
+      lastNavStatusRef.current = null;
+      return;
+    }
+    const now = Date.now();
+    const statusChanged = lastNavStatusRef.current !== activeTrip.status;
+    if (!statusChanged && lastNavRouteFetchRef.current > 0 && now - lastNavRouteFetchRef.current < 15_000) {
+      return;
+    }
+    lastNavRouteFetchRef.current = now;
+    lastNavStatusRef.current = activeTrip.status;
+
+    const isHospitalLeg = activeTrip.status === 'in_transit';
+    const destLat = isHospitalLeg ? activeTrip.hospital_lat : activeTrip.pickup_lat;
+    const destLng = isHospitalLeg ? activeTrip.hospital_lng : activeTrip.pickup_lng;
+
+    if (destLat == null || destLng == null) {
+      setNavRoute(null);
+      setNavLoading(false);
+      return;
+    }
+
+    if (statusChanged) {
+      setNavRoute(null);
+    }
+
+    let active = true;
+    setNavLoading(true);
+    void fetchRouteEta({
+      originLat: ambulance.lat,
+      originLng: ambulance.lng,
+      destLat,
+      destLng,
+      requestId: activeTrip.id,
+    })
+      .then((res) => {
+        if (active) setNavRoute(res);
+      })
+      .catch(() => {
+        if (active && statusChanged) setNavRoute(null);
+      })
+      .finally(() => {
+        if (active) setNavLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [
+    navModalOpen,
+    ambulance?.lat,
+    ambulance?.lng,
+    activeTrip?.id,
+    activeTrip?.status,
+    activeTrip?.hospital_lat,
+    activeTrip?.hospital_lng,
+  ]);
+
+  // Foreground GPS heartbeat every 10s while online so last_location_at stays fresh (< 60s)
+  // Skip for idle simulated ambulances so they stay at their base chowks until a trip is active.
+  useEffect(() => {
+    if (
+      !ambulance?.id ||
+      (ambulance.is_simulated && !activeTrip) ||
+      ambulance.driver_availability !== 'online'
+    ) {
+      return;
+    }
     let active = true;
 
     const sendHeartbeat = async () => {
@@ -261,26 +362,118 @@ export default function DriverHomeScreen() {
     status: string
   ): { next: 'en_route' | 'arrived' | 'in_transit' | 'completed'; label: string } | null => {
     if (status === 'assigned') return { next: 'en_route', label: 'Start En Route to Pickup' };
-    if (status === 'en_route') return { next: 'arrived', label: 'Mark Arrived at Pickup' };
+    // Simulated trips auto-arrive via step_simulated_trip; keep manual arrival only for real GPS units.
+    if (status === 'en_route' && !ambulance?.is_simulated) {
+      return { next: 'arrived', label: 'Mark Arrived at Pickup' };
+    }
     if (status === 'arrived') return { next: 'in_transit', label: 'Start Hospital Transit' };
     if (status === 'in_transit') return { next: 'completed', label: 'Complete Trip at Hospital' };
     return null;
   };
 
-  const handleAdvanceTrip = async () => {
+  const formatDriverTripError = (err: unknown): string => {
+    const raw = err instanceof Error ? err.message : '';
+    if (raw.includes('TOO_FAR_FROM_PICKUP')) {
+      const distMatch = raw.match(/(\d+(?:\.\d+)?)\s*m\s+from/i);
+      return distMatch
+        ? `You are ${distMatch[1]} m from the pickup. Move within 150 m before marking Arrived.`
+        : 'Move within 150 m of the patient pickup location before marking Arrived.';
+    }
+    if (raw.includes('STALE_LOCATION')) {
+      return 'Your GPS location is outdated. Refresh GPS and try again.';
+    }
+    if (raw.includes('INVALID_LOCATION')) {
+      return 'A valid GPS location is required. Check location permission and GPS settings, then retry.';
+    }
+    if (raw.includes('ROUTE_UNAVAILABLE')) {
+      return 'Road route is currently unavailable. Please retry when connectivity improves.';
+    }
+    if (raw.includes('ROUTE_DESTINATION_MISMATCH')) {
+      return 'Hospital route endpoint did not match the selected hospital. Please retry.';
+    }
+    if (raw.includes('UNAUTHORIZED')) {
+      return 'You are not authorized to update this trip. Please sign in again and retry.';
+    }
+    if (raw.includes('No suitable active hospital') || raw.includes('INVALID_HOSPITAL_SELECTION')) {
+      return 'No suitable active hospital is available right now.';
+    }
+    if (/network|fetch|timeout/i.test(raw)) {
+      return 'Network issue while updating trip status. Please check your connection and try again.';
+    }
+    return 'Unable to update trip status. Please try again.';
+  };
+
+  const executeAdvanceTrip = async (next: 'en_route' | 'arrived' | 'in_transit' | 'completed') => {
     if (!activeTrip || advancingTrip) return;
-    const step = getNextTripStep(activeTrip.status);
-    if (!step) return;
     setAdvancingTrip(true);
     setError(null);
     try {
-      await advanceDriverTripStatus(activeTrip.id, step.next);
+      if (
+        next === 'in_transit' &&
+        activeTrip.is_simulated &&
+        (activeTrip.hospital_lat == null || activeTrip.hospital_lng == null)
+      ) {
+        const hospital = await selectHospitalForRequest(activeTrip.id);
+        if (!hospital) {
+          throw new Error('No suitable active hospital is available right now.');
+        }
+        const originLat = ambulance?.lat ?? activeTrip.pickup_lat;
+        const originLng = ambulance?.lng ?? activeTrip.pickup_lng;
+        const route = await fetchRouteEta({
+          originLat,
+          originLng,
+          destLat: hospital.lat,
+          destLng: hospital.lng,
+          requestId: activeTrip.id,
+        });
+        if (route.source === 'fallback' || route.route_points.length < 2) {
+          throw new Error('ROUTE_UNAVAILABLE');
+        }
+        await startSimulatedHospitalTransit(activeTrip.id, hospital.id, route.route_points);
+        setNavRoute(route);
+        lastNavStatusRef.current = 'in_transit';
+        lastNavRouteFetchRef.current = Date.now();
+      } else {
+        await advanceDriverTripStatus(activeTrip.id, next);
+      }
       await refreshDriverState();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to advance trip status.');
+      setError(formatDriverTripError(err));
     } finally {
       setAdvancingTrip(false);
     }
+  };
+
+  const handleAdvanceTrip = () => {
+    if (!activeTrip || advancingTrip) return;
+    const step = getNextTripStep(activeTrip.status);
+    if (!step) return;
+
+    if (step.next === 'in_transit') {
+      Alert.alert(
+        'Start Hospital Transit?',
+        'Confirm that the patient is in the ambulance and the hospital journey is ready to begin.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Start Transit', onPress: () => void executeAdvanceTrip('in_transit') },
+        ]
+      );
+      return;
+    }
+
+    if (step.next === 'completed') {
+      Alert.alert(
+        'Complete Emergency Trip?',
+        'Confirm that the patient has reached the hospital and the emergency trip is complete.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Complete Trip', onPress: () => void executeAdvanceTrip('completed') },
+        ]
+      );
+      return;
+    }
+
+    void executeAdvanceTrip(step.next);
   };
 
   const handleRequestGps = async () => {
@@ -528,23 +721,27 @@ export default function DriverHomeScreen() {
             </View>
 
             <View className="flex-row gap-2.5">
-              <Pressable
+              <AppButton
+                label="USE CURRENT LOCATION"
+                variant="info"
+                size="sm"
+                fullWidth={false}
+                className="flex-1"
                 onPress={() => void handleRequestGps()}
-                className="flex-1 min-h-[44px] rounded-xl bg-info items-center justify-center px-3"
-              >
-                <Text className="text-xs font-bold text-white">USE CURRENT LOCATION</Text>
-              </Pressable>
-              <Pressable
+              />
+              <AppButton
+                label="CHOOSE LOCATION"
+                variant="outline"
+                size="sm"
+                fullWidth={false}
+                className="flex-1"
                 onPress={() => {
                   setManualLat(String(ambulance.lat));
                   setManualLng(String(ambulance.lng));
                   setManualLocError(null);
                   setLocModalVisible(true);
                 }}
-                className="flex-1 min-h-[44px] rounded-xl bg-slate-100 border border-slate-200 items-center justify-center px-3"
-              >
-                <Text className="text-xs font-bold text-slate-800">CHOOSE LOCATION</Text>
-              </Pressable>
+              />
             </View>
           </View>
         ) : null}
@@ -583,24 +780,24 @@ export default function DriverHomeScreen() {
             </Text>
 
             <View className="flex-row gap-3 mt-1">
-              <Pressable
+              <AppButton
+                label="Reject"
+                variant="secondary"
+                size="md"
+                fullWidth={false}
+                className="flex-1"
+                disabled={responding}
                 onPress={() => void handleReject()}
-                disabled={responding}
-                className="flex-1 min-h-[48px] rounded-2xl bg-slate-200 items-center justify-center"
-              >
-                <Text className="text-sm font-bold text-slate-800">Reject</Text>
-              </Pressable>
-              <Pressable
+              />
+              <AppButton
+                label="Accept"
+                variant="success"
+                size="md"
+                fullWidth={false}
+                className="flex-1"
+                loading={responding}
                 onPress={() => void handleAccept()}
-                disabled={responding}
-                className="flex-1 min-h-[48px] rounded-2xl bg-emerald-600 items-center justify-center"
-              >
-                {responding ? (
-                  <ActivityIndicator color="#FFFFFF" />
-                ) : (
-                  <Text className="text-sm font-bold text-white">Accept</Text>
-                )}
-              </Pressable>
+              />
             </View>
           </View>
         ) : activeTrip ? (
@@ -640,48 +837,43 @@ export default function DriverHomeScreen() {
               const navLabel =
                 activeTrip.status === 'in_transit' ? 'Navigate to Hospital' : 'Navigate to Pickup';
               return (
-                <Pressable
-                  onPress={() => void Linking.openURL(`geo:${navLat},${navLng}?q=${navLat},${navLng}`)}
-                  className="min-h-[42px] rounded-2xl bg-slate-100 border border-slate-200 items-center justify-center"
-                >
-                  <Text className="text-xs font-bold text-slate-700">{navLabel}</Text>
-                </Pressable>
+                <AppButton
+                  label={navLabel}
+                  variant="outline"
+                  size="sm"
+                  onPress={() => setNavModalOpen(true)}
+                />
               );
             })()}
             {(() => {
               const step = getNextTripStep(activeTrip.status);
               if (!step) return null;
               return (
-                <Pressable
+                <AppButton
+                  label={step.label}
+                  variant="info"
+                  size="md"
+                  loading={advancingTrip}
+                  className="mt-1"
                   onPress={() => void handleAdvanceTrip()}
-                  disabled={advancingTrip}
-                  className="min-h-[48px] rounded-2xl bg-info items-center justify-center mt-1"
-                >
-                  {advancingTrip ? (
-                    <ActivityIndicator color="#FFFFFF" />
-                  ) : (
-                    <Text className="text-sm font-bold text-white">{step.label}</Text>
-                  )}
-                </Pressable>
+                />
               );
             })()}
             {activeTrip.status === 'assigned' ? (
-              <Pressable
-                onPress={() => void handleRejectAssignedTrip()}
+              <AppButton
+                label="Release / Reassign Trip"
+                variant="outline"
+                size="sm"
                 disabled={advancingTrip}
-                className="min-h-[42px] rounded-2xl bg-slate-100 border border-slate-200 items-center justify-center"
-              >
-                <Text className="text-xs font-semibold text-slate-600">
-                  Release / Reassign Trip
-                </Text>
-              </Pressable>
+                onPress={() => void handleRejectAssignedTrip()}
+              />
             ) : null}
-            <Pressable
+            <AppButton
+              label="Message User"
+              variant="secondary"
+              size="sm"
               onPress={() => router.push(`/(driver)/chat?requestId=${activeTrip.id}` as Href)}
-              className="min-h-[42px] rounded-2xl bg-slate-900 items-center justify-center"
-            >
-              <Text className="text-xs font-bold text-white">Message User</Text>
-            </Pressable>
+            />
           </View>
         ) : (
           <View className="bg-white rounded-3xl p-5 border border-slate-200">
@@ -728,24 +920,24 @@ export default function DriverHomeScreen() {
             </View>
 
             <View className="flex-row gap-3">
-              <Pressable
+              <AppButton
+                label="Decline"
+                variant="secondary"
+                size="lg"
+                fullWidth={false}
+                className="flex-1"
+                disabled={responding}
                 onPress={() => void handleReject()}
-                disabled={responding}
-                className="flex-1 min-h-[54px] rounded-2xl bg-slate-200 items-center justify-center"
-              >
-                <Text className="text-base font-bold text-slate-800">Decline</Text>
-              </Pressable>
-              <Pressable
+              />
+              <AppButton
+                label="Accept"
+                variant="success"
+                size="lg"
+                fullWidth={false}
+                className="flex-1"
+                loading={responding}
                 onPress={() => void handleAccept()}
-                disabled={responding}
-                className="flex-1 min-h-[54px] rounded-2xl bg-emerald-600 items-center justify-center"
-              >
-                {responding ? (
-                  <ActivityIndicator color="#FFFFFF" />
-                ) : (
-                  <Text className="text-base font-bold text-white">Accept</Text>
-                )}
-              </Pressable>
+              />
             </View>
           </View>
         </View>
@@ -807,24 +999,24 @@ export default function DriverHomeScreen() {
               />
             </View>
             <View className="flex-row gap-3 mt-1">
-              <Pressable
+              <AppButton
+                label="Cancel"
+                variant="outline"
+                size="md"
+                fullWidth={false}
+                className="flex-1"
+                disabled={savingLoc}
                 onPress={() => setLocModalVisible(false)}
-                disabled={savingLoc}
-                className="flex-1 min-h-[46px] rounded-xl bg-slate-100 items-center justify-center"
-              >
-                <Text className="text-sm font-semibold text-slate-800">Cancel</Text>
-              </Pressable>
-              <Pressable
+              />
+              <AppButton
+                label="Save"
+                variant="info"
+                size="md"
+                fullWidth={false}
+                className="flex-1"
+                loading={savingLoc}
                 onPress={() => void handleSaveManualLocation()}
-                disabled={savingLoc}
-                className="flex-1 min-h-[46px] rounded-xl bg-info items-center justify-center"
-              >
-                {savingLoc ? (
-                  <ActivityIndicator color="#FFFFFF" />
-                ) : (
-                  <Text className="text-sm font-bold text-white">Save</Text>
-                )}
-              </Pressable>
+              />
             </View>
           </View>
         </View>
@@ -841,6 +1033,94 @@ export default function DriverHomeScreen() {
           title="Chat with User"
         />
       ) : null}
+      {/* In-App Navigation Modal */}
+      <Modal
+        visible={navModalOpen}
+        animationType="slide"
+        onRequestClose={() => setNavModalOpen(false)}
+      >
+        <SafeAreaView className="flex-1 bg-bgPrimary">
+          <View className="flex-1 relative">
+            <TripMap
+              ambulance={ambulance ? { lat: ambulance.lat, lng: ambulance.lng } : null}
+              pickup={
+                activeTrip
+                  ? { lat: activeTrip.pickup_lat, lng: activeTrip.pickup_lng }
+                  : null
+              }
+              hospital={
+                activeTrip && activeTrip.hospital_lat != null && activeTrip.hospital_lng != null
+                  ? { lat: activeTrip.hospital_lat, lng: activeTrip.hospital_lng }
+                  : null
+              }
+              status={activeTrip?.status ?? null}
+              routeCoords={navRoute?.route_points ?? null}
+            />
+
+            {/* Top Navigation Bar */}
+            <View className="absolute top-3 left-3 right-3 bg-white/95 rounded-2xl px-4 py-3 border border-slate-200 flex-row items-center justify-between">
+              <View className="flex-1 pr-3">
+                <Text className="text-sm font-heading font-bold text-slate-900">
+                  {activeTrip?.status === 'in_transit'
+                    ? 'Navigating to Hospital'
+                    : 'Navigating to Patient Pickup'}
+                </Text>
+                <Text className="text-[11px] text-slate-500 mt-0.5">
+                  {gpsStatus === 'denied'
+                    ? 'GPS permission required for live movement'
+                    : navRoute?.source === 'fallback'
+                      ? 'Road route unavailable'
+                      : 'Live driver-centered navigation'}
+                </Text>
+              </View>
+              <AppButton
+                label="Exit"
+                variant="outline"
+                size="sm"
+                fullWidth={false}
+                onPress={() => setNavModalOpen(false)}
+              />
+            </View>
+
+            {/* Bottom Navigation Panel */}
+            <View className="absolute bottom-4 left-3 right-3 bg-white rounded-3xl p-4 border border-slate-200 gap-3">
+              <View className="flex-row items-center justify-between">
+                <View>
+                  <Text className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                    Remaining
+                  </Text>
+                  <Text className="text-lg font-heading font-extrabold text-slate-900 mt-0.5">
+                    {navLoading
+                      ? 'Calculating...'
+                      : navRoute &&
+                          navRoute.source !== 'fallback' &&
+                          navRoute.route_points.length >= 2
+                        ? `${formatDistance(navRoute.distance_meters)} • ${formatEta(navRoute.duration_seconds)}`
+                        : 'Route unavailable'}
+                  </Text>
+                </View>
+                <AppButton
+                  label="Message"
+                  variant="outline"
+                  size="sm"
+                  fullWidth={false}
+                  onPress={() => setChatVisible(true)}
+                />
+              </View>
+
+              {activeTrip && getNextTripStep(activeTrip.status) ? (
+                <AppButton
+                  label={getNextTripStep(activeTrip.status)?.label ?? ''}
+                  variant="info"
+                  size="md"
+                  loading={advancingTrip}
+                  onPress={() => void handleAdvanceTrip()}
+                />
+              ) : null}
+            </View>
+          </View>
+        </SafeAreaView>
+      </Modal>
     </SafeAreaView>
   );
 }

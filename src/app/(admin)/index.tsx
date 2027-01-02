@@ -14,7 +14,9 @@ import {
 } from 'react-native';
 
 import MapLibre from '@/utils/maplibre';
+import { TripMap } from '@/components/TripMap';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { AppButton } from '@/components/AppButton';
 import { AdminHeader } from '@/components/admin/AdminHeader';
 import { AdminNavigation } from '@/components/admin/AdminNavigation';
 import { RoleHeaderBar } from '@/components/RoleHeaderBar';
@@ -31,13 +33,14 @@ import {
   adminRetryDispatch,
   fetchFleetOverview,
   type FleetOverview,
-  seedSimulatedFleet,
   toggleAmbulanceActive,
   adminResetSimulatedAmbulance,
   toggleHospitalActive,
   toggleHospitalVerification,
 } from '@/services/admin';
 import { supabase } from '@/services/supabase';
+import { fetchRouteEta, type RouteEtaResult } from '@/services/routing';
+import { getFleetGpsStatus } from '@/utils/gpsStatus';
 import { useAuthStore } from '@/stores/authStore';
 
 type AdminTab =
@@ -67,7 +70,6 @@ export default function AdminHomeScreen() {
   const [signingOut, setSigningOut] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [seeding, setSeeding] = useState(false);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [overview, setOverview] = useState<FleetOverview | null>(null);
@@ -75,6 +77,11 @@ export default function AdminHomeScreen() {
   const [fleetSearch, setFleetSearch] = useState('');
   const [fleetTypeFilter, setFleetTypeFilter] = useState<string>('ALL');
   const [driverSearch, setDriverSearch] = useState('');
+  const [driverStatusFilter, setDriverStatusFilter] = useState<'ALL' | 'ONLINE' | 'OFFLINE' | 'UNASSIGNED'>('ALL');
+  const [auditSearch, setAuditSearch] = useState('');
+  const [auditActionFilter, setAuditActionFilter] = useState<string>('ALL');
+  const [detailDriverId, setDetailDriverId] = useState<string | null>(null);
+  const [detailAmbId, setDetailAmbId] = useState<string | null>(null);
   const [requestSearch, setRequestSearch] = useState('');
   const [requestFilter, setRequestFilter] = useState<'all' | 'active' | 'closed'>('all');
   const [hospitalSearch, setHospitalSearch] = useState('');
@@ -123,6 +130,7 @@ export default function AdminHomeScreen() {
   const [editHospLat, setEditHospLat] = useState('');
   const [editHospLng, setEditHospLng] = useState('');
   const [editHospCaps, setEditHospCaps] = useState<string[]>([]);
+  const [adminTrackedRoute, setAdminTrackedRoute] = useState<RouteEtaResult | null>(null);
 
   const loadOverview = useCallback(async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
@@ -171,35 +179,57 @@ export default function AdminHomeScreen() {
     };
   }, [loadOverview]);
 
-  const handleSeedFleet = () => {
-    if (seeding) return;
-    Alert.alert(
-      'Seed Simulated Fleet',
-      'Seed or refresh the 4 simulated demo ambulances around Keystone Campus?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Confirm',
-          onPress: () => {
-            void (async () => {
-              setSeeding(true);
-              setError(null);
-              setActionMsg(null);
-              try {
-                await seedSimulatedFleet();
-                setActionMsg('Simulated fleet seeded/refreshed.');
-                await loadOverview(true);
-              } catch (err) {
-                setError(err instanceof Error ? err.message : 'Unable to seed simulated fleet.');
-              } finally {
-                setSeeding(false);
-              }
-            })();
-          },
-        },
-      ]
-    );
-  };
+  // Fetch live road route for Admin-tracked driver using the exact same destination
+  // logic and fetchRouteEta service as Patient and Driver.
+  useEffect(() => {
+    if (selectedMapEntity?.kind !== 'driver') {
+      setAdminTrackedRoute(null);
+      return;
+    }
+
+    const trackedAmb = (overview?.ambulances ?? []).find((a) => a.id === selectedMapEntity.id);
+    const trackedReq = trackedAmb
+      ? (overview?.requests ?? []).find(
+          (r) =>
+            r.ambulance_id === trackedAmb.id &&
+            ['assigned', 'en_route', 'arrived', 'in_transit'].includes(r.status)
+        )
+      : undefined;
+
+    if (!trackedAmb || !trackedReq) {
+      setAdminTrackedRoute(null);
+      return;
+    }
+
+    const isHospitalLeg =
+      (trackedReq.status === 'arrived' || trackedReq.status === 'in_transit') &&
+      trackedReq.hospital_lat != null &&
+      trackedReq.hospital_lng != null;
+
+    const destLat = isHospitalLeg ? trackedReq.hospital_lat! : trackedReq.pickup_lat;
+    const destLng = isHospitalLeg ? trackedReq.hospital_lng! : trackedReq.pickup_lng;
+
+    let cancelled = false;
+    setAdminTrackedRoute(null);
+
+    void fetchRouteEta({
+      originLat: trackedAmb.lat,
+      originLng: trackedAmb.lng,
+      destLat,
+      destLng,
+      requestId: trackedReq.id,
+    })
+      .then((res) => {
+        if (!cancelled) setAdminTrackedRoute(res);
+      })
+      .catch(() => {
+        if (!cancelled) setAdminTrackedRoute(null);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedMapEntity, overview]);
 
   const handleCancelRequest = (requestId: string) => {
     Alert.alert('Cancel Request', 'Cancel this emergency request?', [
@@ -250,8 +280,11 @@ export default function AdminHomeScreen() {
     [ambulances]
   );
 
-  const availableCount = ambulances.filter((a) => a.status === 'available').length;
-  const onlineDriversCount = ambulances.filter((a) => a.driver_availability === 'online').length;
+  const activeFleetCount = ambulances.filter((a) => a.is_active).length;
+  const availableCount = ambulances.filter((a) => a.is_active && a.status === 'available').length;
+  const onlineDriversCount = ambulances.filter(
+    (a) => a.is_active && a.driver_availability === 'online'
+  ).length;
   const searchingCount = requests.filter((r) => r.status === 'requested').length;
   const assignedCount = requests.filter((r) => r.status === 'assigned').length;
   const enRouteCount = requests.filter((r) => r.status === 'en_route').length;
@@ -277,11 +310,16 @@ export default function AdminHomeScreen() {
 
   const filteredDrivers = drivers.filter((d) => {
     const q = driverSearch.trim().toLowerCase();
-    return (
+    const matchesQuery =
       !q ||
       d.full_name.toLowerCase().includes(q) ||
-      (d.phone ?? '').toLowerCase().includes(q)
-    );
+      (d.phone ?? '').toLowerCase().includes(q);
+    if (!matchesQuery) return false;
+    const linked = ambulances.find((a) => a.driver_id === d.id);
+    if (driverStatusFilter === 'ONLINE') return linked?.driver_availability === 'online';
+    if (driverStatusFilter === 'OFFLINE') return Boolean(linked) && linked?.driver_availability !== 'online';
+    if (driverStatusFilter === 'UNASSIGNED') return !linked;
+    return true;
   });
 
   const filteredRequests = requests.filter((r) => {
@@ -385,10 +423,10 @@ export default function AdminHomeScreen() {
               <>
                 <View className="flex-row flex-wrap gap-3">
                   {[
-                    { label: 'Active Ambulances', value: String(ambulances.filter((a) => a.is_active).length) },
-                    { label: 'Available Ambulances', value: String(availableCount) },
-                    { label: 'Active Drivers', value: String(onlineDriversCount) },
-                    { label: 'Active Requests', value: String(activeCount) },
+                    { label: 'Active Demo Units', value: String(activeFleetCount) },
+                    { label: 'Available Demo Units', value: String(availableCount) },
+                    { label: 'Online Demo Drivers', value: String(onlineDriversCount) },
+                    { label: 'Active Sim Requests', value: String(activeCount) },
                   ].map((kpi) => (
                     <View
                       key={kpi.label}
@@ -409,9 +447,13 @@ export default function AdminHomeScreen() {
                     <Text className="text-xs font-bold uppercase tracking-wider text-[#475569]">
                       Active Emergency Requests ({activeCount})
                     </Text>
-                    <Pressable onPress={() => setTab('requests')}>
-                      <Text className="text-xs font-bold text-emerald-700">View All</Text>
-                    </Pressable>
+                    <AppButton
+                      label="View All"
+                      variant="outline"
+                      size="sm"
+                      fullWidth={false}
+                      onPress={() => setTab('requests')}
+                    />
                   </View>
                   {requests.filter((r) => ['requested', 'assigned', 'en_route', 'arrived', 'in_transit'].includes(r.status)).length === 0 ? (
                     <Text className="text-xs text-[#64748B]">No active emergency requests.</Text>
@@ -450,7 +492,7 @@ export default function AdminHomeScreen() {
                   <View className="flex-row justify-between py-1.5 border-b border-slate-200">
                     <Text className="text-xs text-[#475569]">Available Units</Text>
                     <Text className="text-xs font-bold text-[#172033]">
-                      {availableCount} / {ambulances.length}
+                      {availableCount} / {activeFleetCount}
                     </Text>
                   </View>
                   <View className="flex-row justify-between py-1.5">
@@ -472,13 +514,15 @@ export default function AdminHomeScreen() {
                       { label: 'Requests', target: 'requests' as const },
                       { label: 'Hospitals', target: 'hospitals' as const },
                     ].map((qa) => (
-                      <Pressable
+                      <AppButton
                         key={qa.target}
+                        label={qa.label}
+                        variant="outline"
+                        size="sm"
+                        fullWidth={false}
+                        className="w-[48%]"
                         onPress={() => setTab(qa.target)}
-                        className="w-[48%] min-h-[44px] rounded-xl bg-slate-50 border border-slate-200 items-center justify-center px-3 active:bg-slate-200"
-                      >
-                        <Text className="text-xs font-bold text-[#172033]">{qa.label}</Text>
-                      </Pressable>
+                      />
                     ))}
                   </View>
                 </View>
@@ -491,20 +535,27 @@ export default function AdminHomeScreen() {
           <View className="gap-4">
             <View className="flex-row flex-wrap gap-3">
               {[
-                { label: 'Total Units', value: String(ambulances.length) },
+                { label: 'Active Units', value: String(activeFleetCount) },
+                {
+                  label: 'Inactive Units',
+                  value: String(ambulances.filter((a) => !a.is_active).length),
+                },
                 { label: 'Available', value: String(availableCount) },
                 {
                   label: 'On Trip / Busy',
                   value: String(
-                    ambulances.filter((a) =>
-                      ['assigned', 'en_route', 'arrived', 'in_transit'].includes(a.status)
+                    ambulances.filter(
+                      (a) =>
+                        a.is_active &&
+                        ['assigned', 'en_route', 'arrived', 'in_transit'].includes(a.status)
                     ).length
                   ),
                 },
                 {
                   label: 'Offline',
                   value: String(
-                    ambulances.filter((a) => a.driver_availability !== 'online').length
+                    ambulances.filter((a) => a.is_active && a.driver_availability !== 'online')
+                      .length
                   ),
                 },
               ].map((stat) => (
@@ -561,15 +612,49 @@ export default function AdminHomeScreen() {
               {filteredAmbulances.length === 0 ? (
                 <Text className="text-xs text-slate-500">No matching ambulances.</Text>
               ) : (
-                filteredAmbulances.map((amb) => (
+                filteredAmbulances.map((amb) => {
+                  const gpsStatus = getFleetGpsStatus({
+                    isActive: amb.is_active,
+                    isSimulated: amb.is_simulated,
+                    driverAvailability: amb.driver_availability,
+                    operationalStatus: amb.status,
+                    lastLocationAt: amb.last_location_at,
+                  });
+                  return (
                   <View
                     key={amb.id}
                     className="rounded-2xl bg-slate-100 border border-slate-200 p-3 flex-row items-center justify-between"
                   >
                     <View className="flex-1 pr-2">
-                      <Text className="text-sm font-bold text-[#172033]">
-                        {amb.vehicle_number} ({amb.vehicle_type})
-                      </Text>
+                      <View className="flex-row items-center gap-2 flex-wrap">
+                        <Text className="text-sm font-bold text-[#172033]">
+                          {amb.vehicle_number} ({amb.vehicle_type})
+                        </Text>
+                        {amb.is_simulated ? <SimulatedBadge /> : null}
+                        {gpsStatus.label ? (
+                          <View
+                            className={`px-2 py-0.5 rounded-full border ${
+                              gpsStatus.kind === 'live'
+                                ? 'bg-emerald-50 border-emerald-200'
+                                : gpsStatus.kind === 'idle_demo'
+                                  ? 'bg-indigo-50 border-indigo-200'
+                                  : 'bg-amber-50 border-amber-200'
+                            }`}
+                          >
+                            <Text
+                              className={`text-[10px] font-bold ${
+                                gpsStatus.kind === 'live'
+                                  ? 'text-emerald-700'
+                                  : gpsStatus.kind === 'idle_demo'
+                                    ? 'text-indigo-700'
+                                    : 'text-amber-700'
+                              }`}
+                            >
+                              {gpsStatus.label}
+                            </Text>
+                          </View>
+                        ) : null}
+                      </View>
                       <Text className="text-xs text-slate-600 mt-0.5">
                         {amb.driver_name} • {amb.status} • {amb.driver_availability}
                       </Text>
@@ -580,14 +665,26 @@ export default function AdminHomeScreen() {
                           : 'No GPS timestamp'}
                       </Text>
                     </View>
-                    <View className="items-end gap-1.5">
-                      <Pressable
+                    <View className="flex-row flex-wrap items-center justify-end gap-1.5">
+                      <AppButton
+                        label="Details"
+                        variant="outline"
+                        size="sm"
+                        fullWidth={false}
+                        onPress={() => setDetailAmbId(amb.id)}
+                      />
+                      <AppButton
+                        label="Assign"
+                        variant="info"
+                        size="sm"
+                        fullWidth={false}
                         onPress={() => setAssignAmbId(amb.id)}
-                        className="px-2.5 py-1 rounded-lg border bg-blue-50 border-blue-200"
-                      >
-                        <Text className="text-[10px] font-bold text-info">Assign</Text>
-                      </Pressable>
-                      <Pressable
+                      />
+                      <AppButton
+                        label={amb.is_active ? 'Active' : 'Disabled'}
+                        variant={amb.is_active ? 'success' : 'secondary'}
+                        size="sm"
+                        fullWidth={false}
                         onPress={() =>
                           Alert.alert(
                             amb.is_active ? 'Deactivate Unit' : 'Activate Unit',
@@ -597,72 +694,77 @@ export default function AdminHomeScreen() {
                               {
                                 text: 'Confirm',
                                 onPress: () =>
-                                  void toggleAmbulanceActive(amb.id, !amb.is_active).then(() =>
-                                    loadOverview(true)
-                                  ),
-                              },
-                            ]
-                          )
-                        }
-                        className={`px-2.5 py-1 rounded-lg border ${
-                        amb.is_active
-                          ? 'bg-emerald-50 border-emerald-200'
-                          : 'bg-slate-100 border-slate-300'
-                      }`}
-                    >
-                      <Text className={`text-[10px] font-bold ${amb.is_active ? 'text-emerald-700' : 'text-slate-600'}`}>
-                        {amb.is_active ? 'Active' : 'Disabled'}
-                      </Text>
-                    </Pressable>
-                    {amb.is_simulated ? (
-                      <Pressable
-                        onPress={() =>
-                          Alert.alert(
-                            'Reset to Base Location',
-                            `Reset ${amb.vehicle_number} to its default base chowk?`,
-                            [
-                              { text: 'Cancel', style: 'cancel' },
-                              {
-                                text: 'Reset',
-                                onPress: () =>
-                                  void adminResetSimulatedAmbulance(amb.id)
+                                  void toggleAmbulanceActive(amb.id, !amb.is_active)
                                     .then(() => {
-                                      Alert.alert('Reset Complete', `${amb.vehicle_number} returned to base location.`);
+                                      setActionMsg(
+                                        `${amb.vehicle_number} ${!amb.is_active ? 'activated' : 'deactivated'}.`
+                                      );
                                       return loadOverview(true);
                                     })
                                     .catch((err: unknown) => {
-                                      Alert.alert(
-                                        'Reset Failed',
-                                        err instanceof Error ? err.message : 'Unable to reset ambulance.'
+                                      setError(
+                                        err instanceof Error
+                                          ? err.message
+                                          : 'Unable to update ambulance status.'
                                       );
                                     }),
                               },
                             ]
                           )
                         }
-                        className="px-2.5 py-1 rounded-lg border bg-purple-50 border-purple-200"
-                      >
-                        <Text className="text-[10px] font-bold text-simulated">Reset Base</Text>
-                      </Pressable>
-                    ) : null}
-                    <Pressable
-                      onPress={() => {
-                        setEditAmbId(amb.id);
-                        setEditVehNum(amb.vehicle_number);
-                        setEditVehType(
-                          amb.vehicle_type === 'ALS' || amb.vehicle_type === 'ICU' ? amb.vehicle_type : 'BLS'
-                        );
-                        setEditVehLat(String(amb.lat));
-                        setEditVehLng(String(amb.lng));
-                      }}
-                      className="px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-100"
-                    >
-                      <Text className="text-[10px] font-bold text-slate-700">Edit</Text>
-                    </Pressable>
+                      />
+                      {amb.is_simulated ? (
+                        <AppButton
+                          label="Reset Base"
+                          variant="outline"
+                          size="sm"
+                          fullWidth={false}
+                          onPress={() =>
+                            Alert.alert(
+                              'Reset to Base Location',
+                              `Reset ${amb.vehicle_number} to its default base chowk?`,
+                              [
+                                { text: 'Cancel', style: 'cancel' },
+                                {
+                                  text: 'Reset',
+                                  onPress: () =>
+                                    void adminResetSimulatedAmbulance(amb.id)
+                                      .then(() => {
+                                        Alert.alert('Reset Complete', `${amb.vehicle_number} returned to base location.`);
+                                        return loadOverview(true);
+                                      })
+                                      .catch((err: unknown) => {
+                                        Alert.alert(
+                                          'Reset Failed',
+                                          err instanceof Error ? err.message : 'Unable to reset ambulance.'
+                                        );
+                                      }),
+                                },
+                              ]
+                            )
+                          }
+                        />
+                      ) : null}
+                      <AppButton
+                        label="Edit"
+                        variant="outline"
+                        size="sm"
+                        fullWidth={false}
+                        onPress={() => {
+                          setEditAmbId(amb.id);
+                          setEditVehNum(amb.vehicle_number);
+                          setEditVehType(
+                            amb.vehicle_type === 'ALS' || amb.vehicle_type === 'ICU' ? amb.vehicle_type : 'BLS'
+                          );
+                          setEditVehLat(String(amb.lat));
+                          setEditVehLng(String(amb.lng));
+                        }}
+                      />
+                    </View>
                   </View>
-                </View>
-              ))
-            )}
+                  );
+                })
+              )}
             </View>
           </View>
         ) : null}
@@ -701,12 +803,13 @@ export default function AdminHomeScreen() {
                 <Text className="text-base font-heading font-bold text-[#172033]">
                   Driver Directory ({filteredDrivers.length})
                 </Text>
-                <Pressable
+                <AppButton
+                  label="+ Provision"
+                  variant="info"
+                  size="sm"
+                  fullWidth={false}
                   onPress={() => setDrvModalOpen(true)}
-                  className="px-3 py-1.5 rounded-xl bg-info"
-                >
-                  <Text className="text-xs font-bold text-white">+ Provision</Text>
-                </Pressable>
+                />
               </View>
               <TextInput
                 value={driverSearch}
@@ -715,6 +818,28 @@ export default function AdminHomeScreen() {
                 placeholderTextColor="#94A3B8"
                 className="rounded-xl border border-slate-200 bg-slate-100 px-3 py-2 text-xs text-slate-900"
               />
+              <View className="flex-row flex-wrap gap-2">
+                {(['ALL', 'ONLINE', 'OFFLINE', 'UNASSIGNED'] as const).map((status) => {
+                  const active = driverStatusFilter === status;
+                  return (
+                    <Pressable
+                      key={status}
+                      onPress={() => setDriverStatusFilter(status)}
+                      className={`px-3 py-1.5 rounded-full border ${
+                        active ? 'bg-info border-info' : 'bg-slate-100 border-slate-200'
+                      }`}
+                    >
+                      <Text
+                        className={`text-[11px] font-semibold ${
+                          active ? 'text-white' : 'text-slate-700'
+                        }`}
+                      >
+                        {status === 'ALL' ? 'All' : status.charAt(0) + status.slice(1).toLowerCase()}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
               {filteredDrivers.length === 0 ? (
                 <Text className="text-xs text-slate-500">
                   No driver accounts found.
@@ -747,7 +872,11 @@ export default function AdminHomeScreen() {
                       </View>
                       {linked ? (
                         <View className="flex-row items-center gap-1.5">
-                          <Pressable
+                          <AppButton
+                            label={linked.driver_availability === 'online' ? 'Online' : 'Offline'}
+                            variant={linked.driver_availability === 'online' ? 'success' : 'secondary'}
+                            size="sm"
+                            fullWidth={false}
                             onPress={() => {
                               const nextAvail =
                                 linked.driver_availability === 'online' ? 'offline' : 'online';
@@ -766,47 +895,33 @@ export default function AdminHomeScreen() {
                                   )
                                 );
                             }}
-                            className={`px-2.5 py-1 rounded-lg border ${
-                              linked.driver_availability === 'online'
-                                ? 'bg-teal-50 border-teal-200'
-                                : 'bg-slate-200 border-slate-300'
-                            }`}
-                          >
-                            <Text
-                              className={`text-[10px] font-bold capitalize ${
-                                linked.driver_availability === 'online'
-                                  ? 'text-teal-700'
-                                  : 'text-slate-700'
-                              }`}
-                            >
-                              {linked.driver_availability === 'online' ? 'Online' : 'Offline'}
-                            </Text>
-                          </Pressable>
-                          <Pressable
+                          />
+                          <AppButton
+                            label="Track"
+                            variant="outline"
+                            size="sm"
+                            fullWidth={false}
                             onPress={() => {
                               setSelectedMapEntity({ kind: 'driver', id: linked.id });
                               setTab('map');
                             }}
-                            className="px-2.5 py-1 rounded-lg border bg-emerald-50 border-emerald-200"
-                          >
-                            <Text className="text-[10px] font-bold text-emerald-700">Track</Text>
-                          </Pressable>
-                          <Pressable
-                            onPress={() => setAssignAmbId(linked.id)}
-                            className="px-2.5 py-1 rounded-lg border bg-blue-50 border-blue-200"
-                          >
-                            <Text className="text-[10px] font-bold text-info">Manage</Text>
-                          </Pressable>
+                          />
+                          <AppButton
+                            label="Manage"
+                            variant="info"
+                            size="sm"
+                            fullWidth={false}
+                            onPress={() => setDetailDriverId(drv.id)}
+                          />
                         </View>
                       ) : (
-                        <Pressable
+                        <AppButton
+                          label="Assign Ambulance"
+                          variant="success"
+                          size="sm"
+                          fullWidth={false}
                           onPress={() => setAssignDrvId(drv.id)}
-                          className="px-2.5 py-1 rounded-lg border bg-emerald-50 border-emerald-200"
-                        >
-                          <Text className="text-[10px] font-bold text-emerald-700">
-                            Assign Ambulance
-                          </Text>
-                        </Pressable>
+                        />
                       )}
                     </View>
                   );
@@ -886,9 +1001,12 @@ export default function AdminHomeScreen() {
                       className="rounded-2xl bg-slate-100 border border-slate-200 p-3 flex-row items-center justify-between"
                     >
                       <View className="flex-1 pr-2">
-                        <Text className="text-xs font-bold text-slate-900 uppercase">
-                          #{req.id.slice(0, 8)} • {req.emergency_type} • {req.status.replace('_', ' ')}
-                        </Text>
+                        <View className="flex-row items-center gap-2 flex-wrap">
+                          <Text className="text-xs font-bold text-slate-900 uppercase">
+                            #{req.id.slice(0, 8)} • {req.emergency_type} • {req.status.replace('_', ' ')}
+                          </Text>
+                          {req.is_simulated ? <SimulatedBadge /> : null}
+                        </View>
                         <Text className="text-[11px] text-slate-600 mt-0.5">
                           {amb ? `${amb.vehicle_number} (${amb.driver_name})` : 'Unassigned'} •{' '}
                           {req.hospital_name ?? `${req.pickup_lat.toFixed(4)}, ${req.pickup_lng.toFixed(4)}`}
@@ -899,29 +1017,31 @@ export default function AdminHomeScreen() {
                       </View>
                       <View className="flex-row items-center gap-2">
                         {['requested', 'assigned', 'en_route'].includes(req.status) ? (
-                          <Pressable
+                          <AppButton
+                            label="Cancel"
+                            variant="destructive"
+                            size="sm"
+                            fullWidth={false}
                             onPress={() => handleCancelRequest(req.id)}
-                            className="px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200"
-                          >
-                            <Text className="text-[10px] font-bold text-emergencyDark">Cancel</Text>
-                          </Pressable>
+                          />
                         ) : null}
                         {['requested', 'no_ambulance'].includes(req.status) ? (
-                          <Pressable
+                          <AppButton
+                            label="Retry"
+                            variant="info"
+                            size="sm"
+                            fullWidth={false}
                             onPress={() =>
-                          void adminRetryDispatch(req.id)
-                            .then(() => {
-                              setActionMsg('Dispatch retried.');
-                              return loadOverview(true);
-                            })
-                            .catch((err) =>
-                              setError(err instanceof Error ? err.message : 'Retry failed.')
-                            )
-                        }
-                        className="px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200"
-                      >
-                        <Text className="text-[10px] font-bold text-info">Retry</Text>
-                      </Pressable>
+                              void adminRetryDispatch(req.id)
+                                .then(() => {
+                                  setActionMsg('Dispatch retried.');
+                                  return loadOverview(true);
+                                })
+                                .catch((err) =>
+                                  setError(err instanceof Error ? err.message : 'Retry failed.')
+                                )
+                            }
+                          />
                     ) : null}
                   </View>
                 </View>
@@ -943,15 +1063,14 @@ export default function AdminHomeScreen() {
                   Real-time fleet, hospital, and active pickup positions
                 </Text>
               </View>
-              <Pressable
+              <AppButton
+                label={refreshing ? 'Refreshing...' : 'Refresh'}
+                variant="info"
+                size="sm"
+                fullWidth={false}
+                loading={refreshing}
                 onPress={() => void loadOverview(true)}
-                disabled={refreshing}
-                className="px-3.5 py-2 rounded-xl bg-info"
-              >
-                <Text className="text-xs font-bold text-white">
-                  {refreshing ? 'Refreshing...' : 'Refresh'}
-                </Text>
-              </Pressable>
+              />
             </View>
 
             <View className="bg-white rounded-3xl overflow-hidden border border-slate-200 h-[360px]">
@@ -996,6 +1115,37 @@ export default function AdminHomeScreen() {
                 const centerLng = (minLng + maxLng) / 2;
                 const centerLat = (minLat + maxLat) / 2;
                 const hasMultiple = allLngs.length > 1 && (maxLng > minLng || maxLat > minLat);
+                if (selectedMapEntity?.kind === 'driver') {
+                  const trackedAmb = ambulances.find((a) => a.id === selectedMapEntity.id);
+                  const trackedReq = trackedAmb
+                    ? requests.find(
+                        (r) =>
+                          r.ambulance_id === trackedAmb.id &&
+                          ['assigned', 'en_route', 'arrived', 'in_transit'].includes(r.status)
+                      )
+                    : undefined;
+                  return (
+                    <TripMap
+                      ambulance={
+                        trackedAmb ? { lat: trackedAmb.lat, lng: trackedAmb.lng } : null
+                      }
+                      pickup={
+                        trackedReq
+                          ? { lat: trackedReq.pickup_lat, lng: trackedReq.pickup_lng }
+                          : null
+                      }
+                      hospital={
+                        trackedReq &&
+                        trackedReq.hospital_lat != null &&
+                        trackedReq.hospital_lng != null
+                          ? { lat: trackedReq.hospital_lat, lng: trackedReq.hospital_lng }
+                          : null
+                      }
+                      status={trackedReq?.status ?? null}
+                      routeCoords={adminTrackedRoute?.route_points ?? null}
+                    />
+                  );
+                }
                 if (Platform.OS === 'web' || !MapLibre) {
                   return (
                     <View className="flex-1 items-center justify-center p-6 gap-2 bg-white">
@@ -1130,9 +1280,13 @@ export default function AdminHomeScreen() {
                         ? 'Hospital Details'
                         : 'Active Pickup Request'}
                   </Text>
-                  <Pressable onPress={() => setSelectedMapEntity(null)}>
-                    <Text className="text-xs font-bold text-slate-500">✕ Close</Text>
-                  </Pressable>
+                  <AppButton
+                    label="Close"
+                    variant="outline"
+                    size="sm"
+                    fullWidth={false}
+                    onPress={() => setSelectedMapEntity(null)}
+                  />
                 </View>
 
                 {selectedMapEntity.kind === 'driver' ? (() => {
@@ -1295,79 +1449,157 @@ export default function AdminHomeScreen() {
             </View>
 
             <View className="bg-white rounded-3xl p-5 border border-slate-200 gap-3">
-              <Text className="text-base font-heading font-bold text-[#172033]">
-                Requests by Emergency Type
-              </Text>
-              {(['general', 'cardiac', 'trauma', 'maternity'] as const).map((cat) => {
-                const count = requests.filter((r) => r.emergency_type === cat).length;
-                return (
-                  <View
-                    key={cat}
-                    className="flex-row items-center justify-between py-2 border-b border-slate-200"
-                  >
-                    <Text className="text-xs font-semibold uppercase text-slate-600">{cat}</Text>
-                    <Text className="text-sm font-bold text-slate-900">{count} requests</Text>
-                  </View>
-                );
-              })}
+              <View>
+                <Text className="text-base font-heading font-bold text-[#172033]">
+                  Requests by Emergency Type
+                </Text>
+                <Text className="text-[11px] text-slate-500 mt-0.5">
+                  Includes both simulated and non-simulated request history.
+                </Text>
+              </View>
+              {loading ? (
+                <Text className="text-xs text-slate-500">Loading analytics...</Text>
+              ) : requests.length === 0 ? (
+                <Text className="text-xs text-slate-500">No requests recorded yet.</Text>
+              ) : (
+                (['general', 'cardiac', 'trauma', 'maternity', 'stroke', 'breathing'] as const).map((cat) => {
+                  const count = requests.filter((r) => r.emergency_type === cat).length;
+                  const pct = requests.length > 0 ? Math.round((count / requests.length) * 100) : 0;
+                  return (
+                    <View key={cat} className="gap-1 py-1.5 border-b border-slate-100">
+                      <View className="flex-row items-center justify-between">
+                        <Text className="text-xs font-semibold uppercase text-slate-600">{cat}</Text>
+                        <Text className="text-xs font-bold text-slate-900">
+                          {count} ({pct}%)
+                        </Text>
+                      </View>
+                      <View className="h-2 rounded-full bg-slate-100 overflow-hidden">
+                        <View
+                          style={{ width: `${pct}%` }}
+                          className="h-2 rounded-full bg-info"
+                        />
+                      </View>
+                    </View>
+                  );
+                })
+              )}
             </View>
 
             <View className="bg-white rounded-3xl p-5 border border-slate-200 gap-3">
               <Text className="text-base font-heading font-bold text-[#172033]">
                 Status Distribution
               </Text>
-              {[
-                { label: 'Requested', count: searchingCount },
-                { label: 'Assigned', count: assignedCount },
-                { label: 'En Route', count: enRouteCount },
-                { label: 'Arrived', count: arrivedCount },
-                { label: 'In Transit', count: inTransitCount },
-                { label: 'Completed', count: completedCount },
-                { label: 'Cancelled', count: cancelledCount },
-              ].map((row) => (
-                <View
-                  key={row.label}
-                  className="flex-row items-center justify-between py-1.5 border-b border-slate-200"
-                >
-                  <Text className="text-xs font-medium text-slate-600">{row.label}</Text>
-                  <Text className="text-xs font-bold text-slate-900">{row.count}</Text>
-                </View>
-              ))}
+              {loading ? (
+                <Text className="text-xs text-slate-500">Loading status distribution...</Text>
+              ) : requests.length === 0 ? (
+                <Text className="text-xs text-slate-500">No requests recorded yet.</Text>
+              ) : (
+                [
+                  { label: 'Requested', count: searchingCount },
+                  { label: 'Assigned', count: assignedCount },
+                  { label: 'En Route', count: enRouteCount },
+                  { label: 'Arrived', count: arrivedCount },
+                  { label: 'In Transit', count: inTransitCount },
+                  { label: 'Completed', count: completedCount },
+                  { label: 'Cancelled', count: cancelledCount },
+                ].map((row) => {
+                  const pct = requests.length > 0 ? Math.round((row.count / requests.length) * 100) : 0;
+                  return (
+                    <View key={row.label} className="gap-1 py-1 border-b border-slate-100">
+                      <View className="flex-row items-center justify-between">
+                        <Text className="text-xs font-medium text-slate-600">{row.label}</Text>
+                        <Text className="text-xs font-bold text-slate-900">
+                          {row.count} ({pct}%)
+                        </Text>
+                      </View>
+                      <View className="h-2 rounded-full bg-slate-100 overflow-hidden">
+                        <View
+                          style={{ width: `${pct}%` }}
+                          className="h-2 rounded-full bg-available"
+                        />
+                      </View>
+                    </View>
+                  );
+                })
+              )}
             </View>
           </View>
         ) : null}
 
-        {tab === 'audit' ? (
-          <View className="bg-white rounded-3xl p-5 border border-slate-200 gap-2.5">
-            <Text className="text-base font-heading font-bold text-[#172033]">
-              Admin Audit Logs ({auditLogs.length})
-            </Text>
-            <Text className="text-[11px] text-slate-500">
-              Read-only record of authorized administrative actions
-            </Text>
-            {auditLogs.length === 0 ? (
-              <Text className="text-xs text-slate-500 mt-1">No audit entries yet.</Text>
-            ) : (
-              auditLogs.map((log) => (
-                <View
-                  key={log.id}
-                  className="rounded-2xl bg-slate-100 border border-slate-200 p-3 gap-0.5"
-                >
-                  <Text className="text-xs font-bold text-[#172033]">
-                    {log.action} • {log.target_type}
-                  </Text>
-                  <Text className="text-[10px] text-slate-600">
-                    Target: {log.target_id ? log.target_id.slice(0, 8) : '—'} • Actor:{' '}
-                    {log.admin_id ? log.admin_id.slice(0, 8) : '—'}
-                  </Text>
-                  <Text className="text-[10px] text-slate-500">
-                    {new Date(log.created_at).toLocaleString()}
-                  </Text>
-                </View>
-              ))
-            )}
-          </View>
-        ) : null}
+        {tab === 'audit' ? (() => {
+          const actionTypes = Array.from(new Set(auditLogs.map((l) => l.action)));
+          const q = auditSearch.trim().toLowerCase();
+          const filteredAuditLogs = auditLogs.filter((log) => {
+            if (auditActionFilter !== 'ALL' && log.action !== auditActionFilter) return false;
+            if (!q) return true;
+            return (
+              log.action.toLowerCase().includes(q) ||
+              log.target_type.toLowerCase().includes(q) ||
+              (log.target_id ?? '').toLowerCase().includes(q) ||
+              (log.admin_id ?? '').toLowerCase().includes(q)
+            );
+          });
+          return (
+            <View className="bg-white rounded-3xl p-5 border border-slate-200 gap-3">
+              <Text className="text-base font-heading font-bold text-[#172033]">
+                Admin Audit Logs ({filteredAuditLogs.length})
+              </Text>
+              <Text className="text-[11px] text-slate-500">
+                Read-only record of authorized administrative actions
+              </Text>
+              <TextInput
+                value={auditSearch}
+                onChangeText={setAuditSearch}
+                placeholder="Search action, target, or actor ID..."
+                placeholderTextColor="#94A3B8"
+                className="rounded-xl border border-slate-200 bg-slate-100 px-3 py-2 text-xs text-slate-900"
+              />
+              {actionTypes.length > 0 ? (
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+                  {(['ALL', ...actionTypes] as const).map((act) => {
+                    const active = auditActionFilter === act;
+                    return (
+                      <Pressable
+                        key={act}
+                        onPress={() => setAuditActionFilter(act)}
+                        className={`px-3 py-1.5 rounded-full border ${
+                          active ? 'bg-info border-info' : 'bg-slate-100 border-slate-200'
+                        }`}
+                      >
+                        <Text className={`text-[10px] font-semibold ${active ? 'text-white' : 'text-slate-700'}`}>
+                          {act}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+              ) : null}
+              {loading ? (
+                <Text className="text-xs text-slate-500 mt-1">Loading audit logs...</Text>
+              ) : filteredAuditLogs.length === 0 ? (
+                <Text className="text-xs text-slate-500 mt-1">No matching audit entries.</Text>
+              ) : (
+                filteredAuditLogs.map((log) => (
+                  <View
+                    key={log.id}
+                    className="rounded-2xl bg-slate-100 border border-slate-200 p-3 gap-0.5"
+                  >
+                    <Text className="text-xs font-bold text-[#172033]">
+                      {log.action} • {log.target_type}
+                    </Text>
+                    <Text className="text-[10px] text-slate-600">
+                      Target: {log.target_id ? log.target_id.slice(0, 8) : '—'} • Actor:{' '}
+                      {log.admin_id ? log.admin_id.slice(0, 8) : '—'}
+                    </Text>
+                    <Text className="text-[10px] text-slate-500">
+                      {new Date(log.created_at).toLocaleString()}
+                    </Text>
+                  </View>
+                ))
+              )}
+            </View>
+          );
+        })() : null}
 
         {tab === 'hospitals' ? (
           <View className="gap-4">
@@ -1403,12 +1635,13 @@ export default function AdminHomeScreen() {
                 <Text className="text-base font-heading font-bold text-[#172033]">
                   Hospitals ({filteredHospitals.length})
                 </Text>
-                <Pressable
+                <AppButton
+                  label="+ Add Hospital"
+                  variant="info"
+                  size="sm"
+                  fullWidth={false}
                   onPress={() => setHospModalOpen(true)}
-                  className="px-3 py-1.5 rounded-xl bg-info"
-                >
-                  <Text className="text-xs font-bold text-white">+ Add Hospital</Text>
-                </Pressable>
+                />
               </View>
               <TextInput
                 value={hospitalSearch}
@@ -1454,8 +1687,12 @@ export default function AdminHomeScreen() {
                         {h.lat.toFixed(4)}, {h.lng.toFixed(4)}
                       </Text>
                     </View>
-                    <View className="flex-row items-center gap-1.5">
-                      <Pressable
+                    <View className="flex-row flex-wrap items-center justify-end gap-1.5">
+                      <AppButton
+                        label={h.verification_status === 'verified' ? 'Verified' : 'Verify'}
+                        variant={h.verification_status === 'verified' ? 'info' : 'outline'}
+                        size="sm"
+                        fullWidth={false}
                         onPress={() =>
                           Alert.alert(
                             'Hospital Verification',
@@ -1475,13 +1712,12 @@ export default function AdminHomeScreen() {
                             ]
                           )
                         }
-                        className="px-2.5 py-1 rounded-lg border bg-blue-50 border-blue-200"
-                      >
-                        <Text className="text-[10px] font-bold text-info">
-                          {h.verification_status === 'verified' ? 'Verified' : 'Verify'}
-                        </Text>
-                      </Pressable>
-                      <Pressable
+                      />
+                      <AppButton
+                        label={h.is_active ? 'Active' : 'Disabled'}
+                        variant={h.is_active ? 'success' : 'secondary'}
+                        size="sm"
+                        fullWidth={false}
                         onPress={() =>
                           Alert.alert(
                             h.is_active ? 'Deactivate Hospital' : 'Activate Hospital',
@@ -1498,17 +1734,12 @@ export default function AdminHomeScreen() {
                             ]
                           )
                         }
-                        className={`px-2.5 py-1 rounded-lg border ${
-                          h.is_active
-                            ? 'bg-emerald-50 border-emerald-200'
-                            : 'bg-slate-100 border-slate-300'
-                        }`}
-                      >
-                        <Text className={`text-[10px] font-bold ${h.is_active ? 'text-emerald-700' : 'text-slate-600'}`}>
-                          {h.is_active ? 'Active' : 'Disabled'}
-                        </Text>
-                      </Pressable>
-                      <Pressable
+                      />
+                      <AppButton
+                        label="Edit"
+                        variant="outline"
+                        size="sm"
+                        fullWidth={false}
                         onPress={() => {
                           setEditHospId(h.id);
                           setEditHospName(h.name);
@@ -1517,10 +1748,7 @@ export default function AdminHomeScreen() {
                           setEditHospLng(String(h.lng));
                           setEditHospCaps(Array.isArray(h.capabilities) ? h.capabilities : []);
                         }}
-                        className="px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-100"
-                      >
-                        <Text className="text-[10px] font-bold text-slate-700">Edit</Text>
-                      </Pressable>
+                      />
                     </View>
                   </View>
                 ))
@@ -1570,11 +1798,21 @@ export default function AdminHomeScreen() {
               className="rounded-xl border border-slate-200 bg-slate-100 px-3 py-2.5 text-sm text-slate-900"
             />
             <View className="flex-row gap-3 mt-1">
-              <Pressable onPress={() => setAmbModalOpen(false)} className="flex-1 min-h-[44px] rounded-xl bg-slate-100 border border-slate-200 items-center justify-center">
-                <Text className="text-sm font-semibold text-slate-600">Cancel</Text>
-              </Pressable>
-              <Pressable
-                disabled={submittingModal}
+              <AppButton
+                label="Cancel"
+                variant="outline"
+                size="md"
+                fullWidth={false}
+                className="flex-1"
+                onPress={() => setAmbModalOpen(false)}
+              />
+              <AppButton
+                label={submittingModal ? 'Saving...' : 'Create'}
+                variant="info"
+                size="md"
+                fullWidth={false}
+                className="flex-1"
+                loading={submittingModal}
                 onPress={() => {
                   const lat = Number(newVehLat);
                   const lng = Number(newVehLng);
@@ -1593,10 +1831,7 @@ export default function AdminHomeScreen() {
                     .catch((e) => setError(e instanceof Error ? e.message : 'Failed to create ambulance.'))
                     .finally(() => setSubmittingModal(false));
                 }}
-                className="flex-1 min-h-[44px] rounded-xl bg-info items-center justify-center"
-              >
-                <Text className="text-sm font-bold text-slate-900">{submittingModal ? 'Saving...' : 'Create'}</Text>
-              </Pressable>
+              />
             </View>
           </View>
         </View>
@@ -1642,9 +1877,13 @@ export default function AdminHomeScreen() {
                 </Pressable>
               ))}
             </ScrollView>
-            <Pressable onPress={() => setAssignAmbId(null)} className="min-h-[42px] rounded-xl bg-slate-100 border border-slate-200 items-center justify-center mt-1">
-              <Text className="text-xs font-bold text-slate-600">Close</Text>
-            </Pressable>
+            <AppButton
+              label="Close"
+              variant="outline"
+              size="sm"
+              className="mt-1"
+              onPress={() => setAssignAmbId(null)}
+            />
           </View>
         </View>
       </Modal>
@@ -1684,9 +1923,13 @@ export default function AdminHomeScreen() {
                   ))
               )}
             </ScrollView>
-            <Pressable onPress={() => setAssignDrvId(null)} className="min-h-[42px] rounded-xl bg-slate-200 items-center justify-center mt-1">
-              <Text className="text-xs font-bold text-slate-800">Close</Text>
-            </Pressable>
+            <AppButton
+              label="Close"
+              variant="secondary"
+              size="sm"
+              className="mt-1"
+              onPress={() => setAssignDrvId(null)}
+            />
           </View>
         </View>
       </Modal>
@@ -1762,11 +2005,21 @@ export default function AdminHomeScreen() {
               })}
             </View>
             <View className="flex-row gap-3 mt-1">
-              <Pressable onPress={() => setHospModalOpen(false)} className="flex-1 min-h-[44px] rounded-xl bg-slate-100 border border-slate-200 items-center justify-center">
-                <Text className="text-sm font-semibold text-slate-600">Cancel</Text>
-              </Pressable>
-              <Pressable
-                disabled={submittingModal}
+              <AppButton
+                label="Cancel"
+                variant="outline"
+                size="md"
+                fullWidth={false}
+                className="flex-1"
+                onPress={() => setHospModalOpen(false)}
+              />
+              <AppButton
+                label={submittingModal ? 'Saving...' : 'Create'}
+                variant="info"
+                size="md"
+                fullWidth={false}
+                className="flex-1"
+                loading={submittingModal}
                 onPress={() => {
                   const lat = Number(newHospLat);
                   const lng = Number(newHospLng);
@@ -1786,10 +2039,7 @@ export default function AdminHomeScreen() {
                     .catch((e) => setError(e instanceof Error ? e.message : 'Failed to add hospital.'))
                     .finally(() => setSubmittingModal(false));
                 }}
-                className="flex-1 min-h-[44px] rounded-xl bg-info items-center justify-center"
-              >
-                <Text className="text-sm font-bold text-slate-900">{submittingModal ? 'Saving...' : 'Create'}</Text>
-              </Pressable>
+              />
             </View>
           </View>
         </View>
@@ -1939,11 +2189,21 @@ export default function AdminHomeScreen() {
               })}
             </View>
             <View className="flex-row gap-3 mt-1">
-              <Pressable onPress={() => setEditHospId(null)} className="flex-1 min-h-[44px] rounded-xl bg-slate-100 border border-slate-200 items-center justify-center">
-                <Text className="text-sm font-semibold text-slate-600">Cancel</Text>
-              </Pressable>
-              <Pressable
-                disabled={submittingModal}
+              <AppButton
+                label="Cancel"
+                variant="outline"
+                size="md"
+                fullWidth={false}
+                className="flex-1"
+                onPress={() => setEditHospId(null)}
+              />
+              <AppButton
+                label={submittingModal ? 'Saving...' : 'Save'}
+                variant="info"
+                size="md"
+                fullWidth={false}
+                className="flex-1"
+                loading={submittingModal}
                 onPress={() => {
                   if (!editHospId) return;
                   const lat = Number(editHospLat);
@@ -1969,11 +2229,313 @@ export default function AdminHomeScreen() {
                     .catch((e) => setError(e instanceof Error ? e.message : 'Failed to update hospital.'))
                     .finally(() => setSubmittingModal(false));
                 }}
-                className="flex-1 min-h-[44px] rounded-xl bg-info items-center justify-center"
-              >
-                <Text className="text-sm font-bold text-slate-900">{submittingModal ? 'Saving...' : 'Save'}</Text>
-              </Pressable>
+              />
             </View>
+          </View>
+        </View>
+      </Modal>
+      {/* Driver Detail Modal */}
+      <Modal
+        visible={Boolean(detailDriverId)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setDetailDriverId(null)}
+      >
+        <View className="flex-1 bg-black/50 justify-center p-5">
+          <View className="bg-white rounded-3xl p-5 border border-slate-200 gap-3">
+            {(() => {
+              const drv = drivers.find((d) => d.id === detailDriverId);
+              const linked = drv ? ambulances.find((a) => a.driver_id === drv.id) : undefined;
+              if (!drv) {
+                return (
+                  <Text className="text-xs text-slate-500">Driver record unavailable.</Text>
+                );
+              }
+              return (
+                <>
+                  <Text className="text-lg font-heading font-bold text-[#172033]">
+                    {drv.full_name}
+                  </Text>
+                  <View className="rounded-2xl bg-slate-100 border border-slate-200 p-3.5 gap-1.5">
+                    <Text className="text-xs text-slate-700">
+                      Phone: {drv.phone ?? 'Not provided'}
+                    </Text>
+                    <Text className="text-xs text-slate-700">
+                      Driver ID: {drv.id.slice(0, 8)}
+                    </Text>
+                    <Text className="text-xs text-slate-700">
+                      Assigned Vehicle:{' '}
+                      {linked
+                        ? `${linked.vehicle_number} (${linked.vehicle_type})`
+                        : 'Unassigned'}
+                    </Text>
+                    {linked ? (
+                      <>
+                        <Text className="text-xs text-slate-700 capitalize">
+                          Availability: {linked.driver_availability}
+                        </Text>
+                        <Text className="text-xs text-slate-700 capitalize">
+                          Status: {linked.status}
+                        </Text>
+                        <Text className="text-xs text-slate-600">
+                          GPS: {linked.lat.toFixed(4)}, {linked.lng.toFixed(4)}
+                        </Text>
+                      </>
+                    ) : null}
+                  </View>
+                  <View className="gap-2 mt-1">
+                    {linked ? (
+                      <>
+                        <AppButton
+                          label={
+                            linked.driver_availability === 'online'
+                              ? 'Set Offline'
+                              : 'Set Online'
+                          }
+                          variant={
+                            linked.driver_availability === 'online' ? 'secondary' : 'success'
+                          }
+                          size="md"
+                          onPress={() => {
+                            const nextAvail =
+                              linked.driver_availability === 'online' ? 'offline' : 'online';
+                            void adminSetDriverAvailability(linked.id, nextAvail)
+                              .then(() => {
+                                setActionMsg(`${drv.full_name} set ${nextAvail}.`);
+                                return loadOverview(true);
+                              })
+                              .catch((err) =>
+                                setError(
+                                  err instanceof Error
+                                    ? err.message
+                                    : 'Unable to update driver availability.'
+                                )
+                              );
+                          }}
+                        />
+                        <AppButton
+                          label="Track on Live Map"
+                          variant="info"
+                          size="md"
+                          onPress={() => {
+                            setDetailDriverId(null);
+                            setSelectedMapEntity({ kind: 'driver', id: linked.id });
+                            setTab('map');
+                          }}
+                        />
+                        <AppButton
+                          label="Reassign Ambulance"
+                          variant="outline"
+                          size="md"
+                          onPress={() => {
+                            setDetailDriverId(null);
+                            setAssignAmbId(linked.id);
+                          }}
+                        />
+                      </>
+                    ) : (
+                      <AppButton
+                        label="Assign Ambulance"
+                        variant="success"
+                        size="md"
+                        onPress={() => {
+                          setDetailDriverId(null);
+                          setAssignDrvId(drv.id);
+                        }}
+                      />
+                    )}
+                    <AppButton
+                      label="Close"
+                      variant="outline"
+                      size="sm"
+                      onPress={() => setDetailDriverId(null)}
+                    />
+                  </View>
+                </>
+              );
+            })()}
+          </View>
+        </View>
+      </Modal>
+      {/* Ambulance Detail Modal */}
+      <Modal
+        visible={Boolean(detailAmbId)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setDetailAmbId(null)}
+      >
+        <View className="flex-1 bg-black/50 justify-center p-5">
+          <View className="bg-white rounded-3xl p-5 border border-slate-200 gap-3">
+            {(() => {
+              const amb = ambulances.find((a) => a.id === detailAmbId);
+              if (!amb) {
+                return (
+                  <Text className="text-xs text-slate-500">Ambulance record unavailable.</Text>
+                );
+              }
+              const linkedDrv = amb.driver_id
+                ? drivers.find((d) => d.id === amb.driver_id)
+                : undefined;
+              const activeReq = requests.find(
+                (r) =>
+                  r.ambulance_id === amb.id &&
+                  ['assigned', 'en_route', 'arrived', 'in_transit'].includes(r.status)
+              );
+              const detailGpsStatus = getFleetGpsStatus({
+                isActive: amb.is_active,
+                isSimulated: amb.is_simulated,
+                driverAvailability: amb.driver_availability,
+                operationalStatus: amb.status,
+                lastLocationAt: amb.last_location_at,
+              });
+              return (
+                <>
+                  <View className="flex-row items-center gap-2 flex-wrap">
+                    <Text className="text-lg font-heading font-bold text-[#172033]">
+                      {amb.vehicle_number} ({amb.vehicle_type})
+                    </Text>
+                    {amb.is_simulated ? <SimulatedBadge /> : null}
+                    {detailGpsStatus.label ? (
+                      <View
+                        className={`px-2 py-0.5 rounded-full border ${
+                          detailGpsStatus.kind === 'live'
+                            ? 'bg-emerald-50 border-emerald-200'
+                            : detailGpsStatus.kind === 'idle_demo'
+                              ? 'bg-indigo-50 border-indigo-200'
+                              : 'bg-amber-50 border-amber-200'
+                        }`}
+                      >
+                        <Text
+                          className={`text-[10px] font-bold ${
+                            detailGpsStatus.kind === 'live'
+                              ? 'text-emerald-700'
+                              : detailGpsStatus.kind === 'idle_demo'
+                                ? 'text-indigo-700'
+                                : 'text-amber-700'
+                          }`}
+                        >
+                          {detailGpsStatus.label}
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+                  <View className="rounded-2xl bg-slate-100 border border-slate-200 p-3.5 gap-1.5">
+                    <Text className="text-xs text-slate-700">
+                      Unit Type: {amb.is_simulated ? 'Simulated Demo' : 'Real Fleet'}
+                    </Text>
+                    <Text className="text-xs text-slate-700">
+                      Active Status: {amb.is_active ? 'Active' : 'Disabled'}
+                    </Text>
+                    <Text className="text-xs text-slate-700 capitalize">
+                      Availability: {amb.driver_availability}
+                    </Text>
+                    <Text className="text-xs text-slate-700 capitalize">
+                      Operational Status: {amb.status}
+                    </Text>
+                    <Text className="text-xs text-slate-700">
+                      Assigned Driver: {linkedDrv?.full_name ?? amb.driver_name ?? 'Unassigned'}
+                      {linkedDrv?.phone ? ` • ${linkedDrv.phone}` : ''}
+                    </Text>
+                    <Text className="text-xs text-slate-700">
+                      GPS: {amb.lat.toFixed(4)}, {amb.lng.toFixed(4)}
+                    </Text>
+                    <Text className="text-xs text-slate-600">
+                      Last Update:{' '}
+                      {amb.last_location_at
+                        ? new Date(amb.last_location_at).toLocaleString()
+                        : 'No GPS timestamp'}
+                    </Text>
+                    <Text className="text-xs text-slate-700">
+                      Active Request:{' '}
+                      {activeReq
+                        ? `${activeReq.id.slice(0, 8)} • ${activeReq.status}`
+                        : 'None'}
+                    </Text>
+                  </View>
+                  <View className="gap-2 mt-1">
+                    <AppButton
+                      label="Track on Live Map"
+                      variant="info"
+                      size="md"
+                      onPress={() => {
+                        setDetailAmbId(null);
+                        setSelectedMapEntity({ kind: 'driver', id: amb.id });
+                        setTab('map');
+                      }}
+                    />
+                    <AppButton
+                      label="Assign / Reassign Driver"
+                      variant="outline"
+                      size="md"
+                      onPress={() => {
+                        setDetailAmbId(null);
+                        setAssignAmbId(amb.id);
+                      }}
+                    />
+                    <AppButton
+                      label="Edit Ambulance"
+                      variant="outline"
+                      size="md"
+                      onPress={() => {
+                        setDetailAmbId(null);
+                        setEditAmbId(amb.id);
+                        setEditVehNum(amb.vehicle_number);
+                        setEditVehType(
+                          amb.vehicle_type === 'ALS' || amb.vehicle_type === 'ICU'
+                            ? amb.vehicle_type
+                            : 'BLS'
+                        );
+                        setEditVehLat(String(amb.lat));
+                        setEditVehLng(String(amb.lng));
+                      }}
+                    />
+                    {amb.is_simulated ? (
+                      <AppButton
+                        label="Reset to Base Location"
+                        variant="secondary"
+                        size="md"
+                        onPress={() =>
+                          Alert.alert(
+                            'Reset to Base Location',
+                            `Reset ${amb.vehicle_number} to its default base chowk?`,
+                            [
+                              { text: 'Cancel', style: 'cancel' },
+                              {
+                                text: 'Reset',
+                                onPress: () =>
+                                  void adminResetSimulatedAmbulance(amb.id)
+                                    .then(() => {
+                                      setDetailAmbId(null);
+                                      Alert.alert(
+                                        'Reset Complete',
+                                        `${amb.vehicle_number} returned to base location.`
+                                      );
+                                      return loadOverview(true);
+                                    })
+                                    .catch((err: unknown) => {
+                                      Alert.alert(
+                                        'Reset Failed',
+                                        err instanceof Error
+                                          ? err.message
+                                          : 'Unable to reset ambulance.'
+                                      );
+                                    }),
+                              },
+                            ]
+                          )
+                        }
+                      />
+                    ) : null}
+                    <AppButton
+                      label="Close"
+                      variant="outline"
+                      size="sm"
+                      onPress={() => setDetailAmbId(null)}
+                    />
+                  </View>
+                </>
+              );
+            })()}
           </View>
         </View>
       </Modal>

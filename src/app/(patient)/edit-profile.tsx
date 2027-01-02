@@ -11,6 +11,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { AppButton } from '@/components/AppButton';
 import { AuthTextField } from '@/components/AuthTextField';
 import { updateMyMedicalProfile } from '@/services/auth';
 import { useAuthStore } from '@/stores/authStore';
@@ -109,9 +110,13 @@ export default function PatientEditProfileScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         <View className="flex-row items-center justify-between px-4 py-3 bg-white border-b border-slate-200">
-          <Pressable onPress={() => router.back()} className="min-h-[40px] px-2 justify-center">
-            <Text className="text-sm font-semibold text-indigo-400">← Back</Text>
-          </Pressable>
+          <AppButton
+            label="← Back"
+            variant="outline"
+            size="sm"
+            fullWidth={false}
+            onPress={() => router.back()}
+          />
           <Text className="text-base font-heading font-bold text-slate-900">Edit Profile & Medical</Text>
           <View className="w-12" />
         </View>
@@ -267,17 +272,14 @@ export default function PatientEditProfileScreen() {
             />
           </View>
 
-          <Pressable
+          <AppButton
+            label="Save Profile"
+            variant="info"
+            size="lg"
+            className="mb-4"
+            loading={saving}
             onPress={() => void handleSave()}
-            disabled={saving}
-            className="min-h-[52px] rounded-2xl bg-info items-center justify-center mb-4 shadow-lg"
-          >
-            {saving ? (
-              <ActivityIndicator color="#FFFFFF" />
-            ) : (
-              <Text className="text-sm font-bold text-white">Save Profile</Text>
-            )}
-          </Pressable>
+          />
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>

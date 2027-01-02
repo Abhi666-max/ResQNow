@@ -4,6 +4,8 @@ import { useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { type EmergencyRequestRow, fetchPatientRequestHistory } from '@/services/dispatch';
+import { AppButton } from '@/components/AppButton';
+import { SimulatedBadge } from '@/components/SimulatedBadge';
 import { useAuthStore } from '@/stores/authStore';
 
 export default function PatientProfileScreen() {
@@ -44,12 +46,13 @@ export default function PatientProfileScreen() {
   return (
     <SafeAreaView className="flex-1 bg-slate-50">
       <View className="flex-row items-center justify-between px-4 py-3 bg-[#E9EEF5] border-b border-[#D5DDE8]">
-        <Pressable
+        <AppButton
+          label="← Back"
+          variant="outline"
+          size="sm"
+          fullWidth={false}
           onPress={() => router.back()}
-          className="min-h-[38px] px-2 justify-center"
-        >
-          <Text className="text-sm font-semibold text-info">← Back</Text>
-        </Pressable>
+        />
         <Text className="text-base font-heading font-bold text-[#172033]">Profile</Text>
         <View className="w-12" />
       </View>
@@ -148,12 +151,13 @@ export default function PatientProfileScreen() {
             </Text>
           </View>
 
-          <Pressable
+          <AppButton
+            label="Edit Profile & Medical Info"
+            variant="info"
+            size="md"
+            className="mt-2"
             onPress={() => router.push('/(patient)/edit-profile' as Href)}
-            className="min-h-[48px] rounded-2xl bg-info items-center justify-center mt-2"
-          >
-            <Text className="text-sm font-bold text-white">Edit Profile & Medical Info</Text>
-          </Pressable>
+          />
         </View>
 
         <View className="bg-white rounded-3xl p-5 border border-slate-200 gap-2.5">
@@ -178,9 +182,12 @@ export default function PatientProfileScreen() {
                 className="rounded-xl bg-slate-100 border border-slate-200 px-3 py-2.5 flex-row items-center justify-between active:bg-slate-100"
               >
                 <View className="flex-1 pr-2">
-                  <Text className="text-xs font-bold text-slate-800 uppercase">
-                    {trip.emergency_type} • {trip.status.replace('_', ' ')}
-                  </Text>
+                  <View className="flex-row items-center gap-2 flex-wrap">
+                    <Text className="text-xs font-bold text-slate-800 uppercase">
+                      {trip.emergency_type} • {trip.status.replace('_', ' ')}
+                    </Text>
+                    {trip.is_simulated ? <SimulatedBadge /> : null}
+                  </View>
                   <Text className="text-[11px] text-slate-500 mt-0.5">
                     {trip.hospital_name ?? `${trip.pickup_lat.toFixed(3)}, ${trip.pickup_lng.toFixed(3)}`}
                   </Text>
@@ -193,15 +200,13 @@ export default function PatientProfileScreen() {
           )}
         </View>
 
-        <Pressable
+        <AppButton
+          label={signingOut ? 'Signing out...' : 'Sign Out'}
+          variant="destructive"
+          size="md"
+          loading={signingOut}
           onPress={() => void handleSignOut()}
-          disabled={signingOut}
-          className="min-h-[48px] rounded-2xl bg-rose-50 border border-rose-200 items-center justify-center"
-        >
-          <Text className="text-sm font-bold text-emergencyDark">
-            {signingOut ? 'Signing out...' : 'Sign Out'}
-          </Text>
-        </Pressable>
+        />
       </ScrollView>
     </SafeAreaView>
   );

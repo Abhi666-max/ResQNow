@@ -1,6 +1,7 @@
 import { type Href, useRouter } from 'expo-router';
 import { Pressable, ScrollView, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { AppButton } from '@/components/AppButton';
 import type { AppLanguage } from '@/i18n/driverStrings';
 import { useDriverPrefsStore } from '@/stores/driverPrefsStore';
 
@@ -20,9 +21,13 @@ export default function DriverSettingsScreen() {
   return (
     <SafeAreaView className="flex-1 bg-slate-50">
       <View className="flex-row items-center justify-between px-4 py-3 bg-white border-b border-slate-200">
-        <Pressable onPress={() => router.back()} className="min-h-[40px] px-2 justify-center">
-          <Text className="text-sm font-semibold text-info">← Back</Text>
-        </Pressable>
+        <AppButton
+          label="← Back"
+          variant="outline"
+          size="sm"
+          fullWidth={false}
+          onPress={() => router.back()}
+        />
         <Text className="text-base font-heading font-bold text-slate-900">Driver Settings</Text>
         <View className="w-12" />
       </View>

@@ -14,6 +14,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { AppButton } from '@/components/AppButton';
 import { EmergencySOSButton } from '@/components/EmergencySOSButton';
 import { EmergencyTypeChips } from '@/components/EmergencyTypeChips';
 import { HospitalVerificationModal } from '@/components/HospitalVerificationModal';
@@ -21,6 +22,7 @@ import { PickupLocationModal } from '@/components/PickupLocationModal';
 import { ResQNowLogo } from '@/components/ResQNowLogo';
 import { useLocation } from '@/hooks/useLocation';
 import { fetchNearbyAmbulanceSummary } from '@/services/ambulances';
+import { supabase } from '@/services/supabase';
 import {
   type EmergencyRequestRow,
   fetchActivePatientRequest,
@@ -90,8 +92,28 @@ export default function PatientHomeScreen() {
     queryKey: ['nearby-ambulances', coords.lat.toFixed(3), coords.lng.toFixed(3)],
     queryFn: () => fetchNearbyAmbulanceSummary(coords.lat, coords.lng),
     enabled: canQueryNearby,
-    staleTime: 15_000,
+    staleTime: 5_000,
   });
+
+  // Realtime subscription so Patient Home nearby count and markers update immediately
+  // when a driver toggles online/offline or an ambulance becomes available/unavailable.
+  useEffect(() => {
+    if (!canQueryNearby) return;
+    const channel = supabase
+      .channel('patient-nearby-ambulances')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'ambulances' },
+        () => {
+          void refetchNearby();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [canQueryNearby, refetchNearby]);
 
   const patientGeoJson = useMemo(
     () => ({
@@ -117,7 +139,7 @@ export default function PatientHomeScreen() {
       type: 'FeatureCollection' as const,
       features: nearbyAmbulances.map((amb, idx) => ({
         type: 'Feature' as const,
-        id: `amb-${idx}`,
+        id: `amb-${amb.approx_lat.toFixed(4)}-${amb.approx_lng.toFixed(4)}-${amb.vehicle_type}-${idx}`,
         geometry: {
           type: 'Point' as const,
           coordinates: [amb.approx_lng, amb.approx_lat],
@@ -221,7 +243,7 @@ export default function PatientHomeScreen() {
       case 'granted':
         return `GPS Active • ${nearbyAmbulances.length} nearby unit(s)`;
       case 'demo':
-        return `Keystone Campus Selected • ${nearbyAmbulances.length} nearby unit(s)`;
+        return 'Waiting for GPS...';
       case 'manual':
         return `Manual Pin Selected • ${nearbyAmbulances.length} nearby unit(s)`;
       case 'denied':
@@ -338,20 +360,17 @@ export default function PatientHomeScreen() {
                 ) : null}
               </View>
 
-              <Pressable
+              <AppButton
+                label="Refresh GPS"
+                variant="outline"
+                size="sm"
+                fullWidth={false}
+                loading={locationStatus === 'loading' || nearbyLoading}
                 onPress={() => {
                   void refreshLocation();
                   if (canQueryNearby) void refetchNearby();
                 }}
-                disabled={locationStatus === 'loading'}
-                className="min-h-[44px] px-3.5 rounded-xl bg-slate-100 items-center justify-center active:bg-slate-200"
-              >
-                {locationStatus === 'loading' || nearbyLoading ? (
-                  <ActivityIndicator size="small" color="#0F172A" />
-                ) : (
-                  <Text className="text-xs font-semibold text-slate-800">Refresh GPS</Text>
-                )}
-              </Pressable>
+              />
             </View>
           </View>
         </View>
@@ -379,12 +398,13 @@ export default function PatientHomeScreen() {
                   : 'No location selected yet'}
               </Text>
             </View>
-            <Pressable
+            <AppButton
+              label="Set Pickup Location"
+              variant="info"
+              size="sm"
+              fullWidth={false}
               onPress={() => setPickupModalVisible(true)}
-              className="min-h-[44px] px-3.5 rounded-xl bg-info items-center justify-center active:opacity-90"
-            >
-              <Text className="text-xs font-bold text-white">Set Pickup Location</Text>
-            </Pressable>
+            />
           </View>
 
           {/* Emergency Type Selection */}
@@ -393,11 +413,13 @@ export default function PatientHomeScreen() {
               <Text className="text-xs font-semibold uppercase tracking-wider text-slate-600">
                 Emergency Type
               </Text>
-              <Pressable onPress={() => setHospitalVerifyVisible(true)}>
-                <Text className="text-xs font-semibold text-indigo-400">
-                  Nearby Hospitals
-                </Text>
-              </Pressable>
+              <AppButton
+                label="Nearby Hospitals"
+                variant="outline"
+                size="sm"
+                fullWidth={false}
+                onPress={() => setHospitalVerifyVisible(true)}
+              />
             </View>
             <EmergencyTypeChips selected={emergencyType} onSelect={setEmergencyType} />
           </View>
@@ -418,14 +440,13 @@ export default function PatientHomeScreen() {
                 <Text className="text-xs text-amber-800 mt-1">
                   No simulated units are currently available within 25 km. For real emergencies, call 108 or 112.
                 </Text>
-                <Pressable
+                <AppButton
+                  label="Call 108 (Real Emergency)"
+                  variant="secondary"
+                  size="sm"
+                  className="mt-2.5"
                   onPress={() => void Linking.openURL('tel:108')}
-                  className="min-h-[44px] rounded-xl bg-amber-200/80 items-center justify-center mt-2.5"
-                >
-                  <Text className="text-xs font-bold text-amber-950">
-                    Call 108 (Real Emergency)
-                  </Text>
-                </Pressable>
+                />
               </View>
             ) : null}
 
@@ -506,34 +527,26 @@ export default function PatientHomeScreen() {
                 </View>
               </View>
 
-              <Pressable
+              <AppButton
                 accessibilityLabel="Confirm Emergency Request"
+                label="Confirm & Dispatch Ambulance"
+                variant="primary"
+                size="lg"
+                loading={dispatching}
                 onPress={() => {
                   setConfirmSosVisible(false);
                   void handleSOS();
                 }}
-                disabled={dispatching}
-                className="min-h-[54px] rounded-2xl bg-emergency items-center justify-center active:bg-emergencyDark shadow-sm"
-              >
-                {dispatching ? (
-                  <ActivityIndicator color="#FFFFFF" />
-                ) : (
-                  <Text className="text-sm font-extrabold text-white tracking-wide">
-                    Confirm & Dispatch Ambulance
-                  </Text>
-                )}
-              </Pressable>
+              />
 
-              <Pressable
+              <AppButton
                 accessibilityLabel="Go Back and Edit"
-                onPress={() => setConfirmSosVisible(false)}
+                label="Go Back & Edit"
+                variant="outline"
+                size="md"
                 disabled={dispatching}
-                className="min-h-[46px] rounded-2xl bg-slate-100 border border-slate-200 items-center justify-center active:bg-slate-200"
-              >
-                <Text className="text-xs font-bold text-slate-700">
-                  Go Back & Edit
-                </Text>
-              </Pressable>
+                onPress={() => setConfirmSosVisible(false)}
+              />
             </View>
           </View>
         </View>

@@ -1,11 +1,12 @@
 import {
   AudioModule,
+  type AudioPlayer,
   createAudioPlayer,
   RecordingPresets,
   useAudioRecorder,
   useAudioRecorderState,
 } from 'expo-audio';
-import { useCallback, useEffect, useState } from 'react';
+import { type ComponentRef, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -26,6 +27,8 @@ import {
   uploadAndSendVoiceNote,
 } from '@/services/chat';
 import { supabase } from '@/services/supabase';
+import { translateMessageText, type TranslationResult } from '@/services/translation';
+import { useDriverPrefsStore } from '@/stores/driverPrefsStore';
 
 interface TripChatModalProps {
   visible: boolean;
@@ -53,6 +56,11 @@ export function TripChatModal({
   const [error, setError] = useState<string | null>(null);
   const [recordedUri, setRecordedUri] = useState<string | null>(null);
   const [recordedDurationMs, setRecordedDurationMs] = useState<number>(0);
+  const [playingId, setPlayingId] = useState<string | null>(null);
+  const [translations, setTranslations] = useState<Record<string, TranslationResult>>({});
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const playerRef = useRef<AudioPlayer | null>(null);
+  const language = useDriverPrefsStore((s) => s.language);
 
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
   const recorderState = useAudioRecorderState(recorder);
@@ -72,10 +80,16 @@ export function TripChatModal({
 
   useEffect(() => {
     if (!visible || !requestId) return;
+    // Clear previous trip/account state immediately to prevent stale message leakage
+    setMessages([]);
+    setTranslations({});
+    setText('');
+    setError(null);
+    setLoading(true);
     void loadMessages();
 
     const channel = supabase
-      .channel(`trip-chat-${requestId}`)
+      .channel(`trip-chat-${senderRole}-${userId}-${requestId}`)
       .on(
         'postgres_changes',
         {
@@ -93,7 +107,34 @@ export function TripChatModal({
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [visible, requestId, loadMessages]);
+  }, [visible, requestId, userId, senderRole, loadMessages]);
+
+  // Clear cached translations whenever the target language changes
+  useEffect(() => {
+    setTranslations({});
+  }, [language]);
+
+  useEffect(() => {
+    if (!visible || !messages.length) return;
+    const textMsgs = messages.filter(
+      (m) => m.message_type !== 'voice' && m.sender_id !== userId && m.body?.trim()
+    );
+    for (const m of textMsgs) {
+      if (translations[m.id]) continue;
+      void translateMessageText(m.body ?? '', language).then((res) => {
+        setTranslations((prev) => ({ ...prev, [m.id]: res }));
+      });
+    }
+  }, [visible, messages, userId, language, translations]);
+
+  useEffect(() => {
+    return () => {
+      if (playerRef.current) {
+        playerRef.current.remove();
+        playerRef.current = null;
+      }
+    };
+  }, []);
 
   const handleSend = async () => {
     if (!canSend || sending || !text.trim()) return;
@@ -129,6 +170,10 @@ export function TripChatModal({
           setError('Microphone permission is required to record voice notes.');
           return;
         }
+        await AudioModule.setAudioModeAsync({
+          allowsRecording: true,
+          playsInSilentMode: true,
+        });
         setRecordedUri(null);
         await recorder.prepareToRecordAsync();
         recorder.record();
@@ -138,11 +183,19 @@ export function TripChatModal({
     }
   };
 
-  const handlePlayUri = async (uri: string) => {
+  const handlePlayUri = async (uri: string, id: string) => {
     try {
+      setError(null);
+      if (playerRef.current) {
+        playerRef.current.remove();
+        playerRef.current = null;
+      }
+      setPlayingId(id);
       const player = createAudioPlayer({ uri });
+      playerRef.current = player;
       player.play();
     } catch (err) {
+      setPlayingId(null);
       setError(err instanceof Error ? err.message : 'Unable to play audio.');
     }
   };
@@ -193,6 +246,8 @@ export function TripChatModal({
           ) : null}
 
           <ScrollView
+            ref={scrollRef}
+            onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: true })}
             className="flex-1 px-4"
             contentContainerStyle={{ paddingVertical: 14, gap: 10 }}
           >
@@ -224,14 +279,33 @@ export function TripChatModal({
                     {m.message_type === 'voice' && m.audio_path ? (
                       <Pressable
                         onPress={() =>
-                          void getVoiceNoteSignedUrl(m.audio_path!).then((url) =>
-                            handlePlayUri(url)
-                          )
+                          void getVoiceNoteSignedUrl(m.audio_path!)
+                            .then((url) => handlePlayUri(url, m.id))
+                            .catch((err) =>
+                              setError(
+                                err instanceof Error ? err.message : 'Unable to load voice note.'
+                              )
+                            )
                         }
                         className="mt-1.5 px-2.5 py-1 rounded-lg bg-slate-700/80 self-start"
                       >
-                        <Text className="text-[11px] font-bold text-white">▶ Play</Text>
+                        <Text className="text-[11px] font-bold text-white">
+                          {playingId === m.id ? '▶ Playing' : '▶ Play'}
+                        </Text>
                       </Pressable>
+                    ) : null}
+                    {m.message_type !== 'voice' && !isMine && translations[m.id] ? (
+                      <View className="mt-1.5 pt-1.5 border-t border-slate-200/80">
+                        {translations[m.id].translatedText ? (
+                          <Text className="text-xs text-indigo-700 font-medium">
+                            {translations[m.id].translatedText}
+                          </Text>
+                        ) : (
+                          <Text className="text-[11px] text-slate-400 italic">
+                            Translation unavailable
+                          </Text>
+                        )}
+                      </View>
                     ) : null}
                     <Text
                       className={`text-[10px] mt-1 ${
@@ -258,17 +332,28 @@ export function TripChatModal({
                   </Text>
                   <View className="flex-row items-center gap-2">
                     <Pressable
-                      onPress={() => void handlePlayUri(recordedUri)}
+                      onPress={() => void handlePlayUri(recordedUri, 'preview')}
                       className="px-2.5 py-1 rounded-lg bg-slate-200"
                     >
                       <Text className="text-xs font-bold text-slate-800">Preview</Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => {
+                        setRecordedUri(null);
+                        setRecordedDurationMs(0);
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-rose-100"
+                    >
+                      <Text className="text-xs font-bold text-rose-700">Discard</Text>
                     </Pressable>
                     <Pressable
                       onPress={() => void handleSendVoice()}
                       disabled={sending}
                       className="px-2.5 py-1 rounded-lg bg-emerald-600"
                     >
-                      <Text className="text-xs font-bold text-white">Send</Text>
+                      <Text className="text-xs font-bold text-white">
+                        {sending ? 'Uploading...' : 'Send'}
+                      </Text>
                     </Pressable>
                   </View>
                 </View>

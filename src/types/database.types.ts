@@ -287,6 +287,15 @@ export type Database = {
         };
         Returns: Record<string, unknown>;
       };
+      get_assigned_driver_contact: {
+        Args: {
+          p_request_id: string;
+        };
+        Returns: {
+          full_name: string | null;
+          phone: string | null;
+        } | null;
+      };
       step_simulated_trip: {
         Args: {
           p_request_id: string;

@@ -280,17 +280,3 @@ export async function adminProvisionDriver(params: {
   }
   return res.driver_id;
 }
-
-export async function seedSimulatedFleet(
-  centerLat = 18.447,
-  centerLng = 73.9374
-): Promise<void> {
-  const { error } = await supabase.rpc('seed_simulated_fleet', {
-    p_center_lat: centerLat,
-    p_center_lng: centerLng,
-  });
-
-  if (error) {
-    throw new Error(`Unable to seed simulated fleet: ${error.message}`);
-  }
-}
